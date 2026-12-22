@@ -1,0 +1,8 @@
+import {
+  "1483910393/moonach",
+  "1483910393/moonach/record",
+  "moonbitlang/core/env",
+  "moonbitlang/x/fs",
+}
+
+pkgtype(kind: "executable")

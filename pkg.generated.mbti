@@ -1,0 +1,36 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "1483910393/moonach"
+
+import {
+  "1483910393/moonach/record",
+  "1483910393/moonach/spec",
+}
+
+// Values
+pub fn aba_check_digit(String) -> Result[Char, String]
+
+pub fn is_valid_aba_routing(String) -> Bool
+
+pub fn lookup_noc_code(String) -> @spec.CodeDescription?
+
+pub fn lookup_return_code(String) -> @spec.CodeDescription?
+
+pub fn parse(String) -> Result[@record.AchFile, @record.ParseError]
+
+pub fn recompute_controls(@record.AchFile) -> @record.AchFile
+
+pub fn serialize(@record.AchFile) -> String
+
+pub fn summary_json(@record.AchFile) -> String
+
+pub fn to_json(@record.AchFile) -> String
+
+pub fn validate(@record.AchFile) -> Array[@record.ValidationIssue]
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits
