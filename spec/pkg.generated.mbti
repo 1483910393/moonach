@@ -1,0 +1,54 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "1483910393/moonach/spec"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub let blocking_factor : Int32
+
+pub fn format_int32_zero(Int32, Int32) -> String
+
+pub fn format_int64_zero(Int64, Int32) -> String
+
+pub fn is_all_digits(String) -> Bool
+
+pub fn is_ascii_printable(String) -> Bool
+
+pub fn pad_left_space(String, Int32) -> String
+
+pub fn pad_left_zero(String, Int32) -> String
+
+pub fn pad_right(String, Int32) -> String
+
+pub fn padding_line() -> String
+
+pub fn parse_int32_digits(String) -> Int32?
+
+pub fn parse_uint64_digits(String) -> Int64?
+
+pub let record_length : Int32
+
+pub fn repeat_char(Char, Int32) -> String
+
+pub fn slice_field(String, Int32, Int32) -> String
+
+pub fn trim_right_spaces(String) -> String
+
+pub fn trim_spaces(String) -> String
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct Pos {
+  line : Int32
+  col : Int32
+}
+pub fn Pos::new(Int32, Int32) -> Self
+pub fn Pos::to_string(Self) -> String
+
+// Type aliases
+
+// Traits
