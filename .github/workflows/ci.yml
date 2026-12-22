@@ -47,3 +47,30 @@ jobs:
 
       - name: Build Wasm target
         run: moon build --target wasm
+
+      - name: Run CLI examples and corpus verification
+        run: |
+          moon run cmd/main
+          moon run cmd/main -- validate examples/payroll_ppd.ach
+          moon run cmd/main -- validate examples/return_r01.ach
+          moon run cmd/main -- corpus-check tests/corpus/valid tests/corpus/invalid
+
+  moov-ach-oracle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+
+      - name: Run moov-io/ach v1.72.0 black-box differential oracle
+        working-directory: tools/oracle
+        run: |
+          go mod init moonach-oracle
+          go get github.com/moov-io/ach@v1.72.0
+          go mod tidy
+          go run verify_ach.go ../../tests/corpus/valid ../../tests/corpus/invalid
