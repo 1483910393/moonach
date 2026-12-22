@@ -677,15 +677,27 @@ fn validate_entry_sec_and_addenda(
         @record.EntryDetailKind::Standard(ed) => {
           let ptc = @spec.trim_spaces(ed.discretionary_data)
           if ptc != "S" && ptc != "R" {
-            issues.push(
-              @record.ValidationIssue::error(
-                "ACH040",
-                e_line,
-                77,
-                "payment_type_code",
-                "WEB/TEL PaymentTypeCode must be 'S' (Single) or 'R' (Recurring), got '\{ptc}'",
-              ),
-            )
+            if sec == Some(@spec.Tel) {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH040",
+                  e_line,
+                  77,
+                  "payment_type_code",
+                  "TEL PaymentTypeCode must be 'S' (Single) or 'R' (Recurring), got '\{ptc}'",
+                ),
+              )
+            } else if !ptc.is_empty() {
+              issues.push(
+                @record.ValidationIssue::warning(
+                  "ACH040",
+                  e_line,
+                  77,
+                  "payment_type_code",
+                  "non-standard WEB PaymentTypeCode '\{ptc}' (expected 'S' or 'R' for consumer debits)",
+                ),
+              )
+            }
           }
         }
         _ => ()
