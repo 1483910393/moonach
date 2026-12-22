@@ -1,0 +1,25 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "1483910393/moonach/codec"
+
+import {
+  "1483910393/moonach/record",
+}
+
+// Values
+pub fn parse(String) -> Result[@record.AchFile, @record.ParseError]
+
+pub fn recompute_controls(@record.AchFile) -> @record.AchFile
+
+pub fn serialize(@record.AchFile) -> String
+
+pub fn summary_json(@record.AchFile, Array[@record.ValidationIssue]) -> String
+
+pub fn to_json(@record.AchFile) -> String
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits
