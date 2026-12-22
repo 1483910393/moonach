@@ -6,15 +6,37 @@ import {
 }
 
 // Values
+pub fn aba_check_digit(String) -> Result[Char, String]
+
 pub let blocking_factor : Int32
 
 pub fn format_int32_zero(Int32, Int32) -> String
 
 pub fn format_int64_zero(Int64, Int32) -> String
 
+pub fn is_adv_tx(Int32) -> Bool
+
 pub fn is_all_digits(String) -> Bool
 
 pub fn is_ascii_printable(String) -> Bool
+
+pub fn is_credit_tx(Int32) -> Bool
+
+pub fn is_debit_tx(Int32) -> Bool
+
+pub fn is_prenote_tx(Int32) -> Bool
+
+pub fn is_return_or_noc_tx(Int32) -> Bool
+
+pub fn is_valid_aba_routing(String) -> Bool
+
+pub fn is_zero_dollar_tx(Int32) -> Bool
+
+pub fn lookup_noc_code(String) -> CodeDescription?
+
+pub fn lookup_return_code(String) -> CodeDescription?
+
+pub fn lookup_transaction_code(Int32) -> TransactionCodeInfo?
 
 pub fn pad_left_space(String, Int32) -> String
 
@@ -32,6 +54,8 @@ pub let record_length : Int32
 
 pub fn repeat_char(Char, Int32) -> String
 
+pub fn routing_prefix8(String) -> Int64?
+
 pub fn slice_field(String, Int32, Int32) -> String
 
 pub fn trim_right_spaces(String) -> String
@@ -42,12 +66,81 @@ pub fn trim_spaces(String) -> String
 
 // Types and methods
 #derive(Eq, @debug.Debug)
+pub struct CodeDescription {
+  code : String
+  title : String
+  category : String
+}
+
+#derive(Eq, @debug.Debug)
 pub struct Pos {
   line : Int32
   col : Int32
 }
 pub fn Pos::new(Int32, Int32) -> Self
 pub fn Pos::to_string(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SecCode {
+  Ack
+  Adv
+  Arc
+  Atx
+  Boc
+  Ccd
+  Cie
+  Cor
+  Ctx
+  Dne
+  Enr
+  Iat
+  Mte
+  Pop
+  Pos
+  Ppd
+  Rck
+  Shr
+  Tel
+  Trc
+  Trx
+  Web
+  Xck
+}
+pub fn SecCode::as_str(Self) -> String
+pub fn SecCode::description(Self) -> String
+pub fn SecCode::parse(String) -> Self?
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ServiceClass {
+  Mixed
+  CreditsOnly
+  DebitsOnly
+  AutomatedAccountingAdvice
+}
+pub fn ServiceClass::code(Self) -> Int32
+pub fn ServiceClass::parse(Int32) -> Self?
+
+#derive(Eq, @debug.Debug)
+pub struct TransactionCodeInfo {
+  code : Int32
+  account_type : String
+  kind : TransactionKind
+  description : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TransactionKind {
+  Credit
+  Debit
+  PrenoteCredit
+  PrenoteDebit
+  ZeroDollarCredit
+  ZeroDollarDebit
+  ReturnOrNocCredit
+  ReturnOrNocDebit
+  AdvCredit
+  AdvDebit
+}
 
 // Type aliases
 

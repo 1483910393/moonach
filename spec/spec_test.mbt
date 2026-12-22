@@ -14,3 +14,64 @@ test "fixed-width slicing, padding, and numeric formatting respect NACHA 94-byte
   let p = @spec.Pos::new(3, 12)
   assert_eq(p.to_string(), "line 3, col 12")
 }
+
+///|
+test "ABA routing number modulo-10 check digit calculation and validation" {
+  // Known real US ABA routing numbers: Chase 021000021, Fed Boston 011000015, Wells Fargo 121042882, 076401251
+  assert_eq(@spec.aba_check_digit("02100002"), Ok('1'))
+  assert_eq(@spec.aba_check_digit("01100001"), Ok('5'))
+  assert_eq(@spec.aba_check_digit("12104288"), Ok('2'))
+  assert_eq(@spec.aba_check_digit("07640125"), Ok('1'))
+  assert_eq(@spec.is_valid_aba_routing("021000021"), true)
+  assert_eq(@spec.is_valid_aba_routing("021000029"), false)
+  assert_eq(@spec.is_valid_aba_routing("02100002"), false)
+  assert_eq(@spec.is_valid_aba_routing("02100002A"), false)
+  assert_eq(@spec.routing_prefix8("021000021"), Some(2100002L))
+}
+
+///|
+test "all 23 NACHA SEC codes round-trip cleanly" {
+  let all_secs = [
+    "ACK", "ADV", "ARC", "ATX", "BOC", "CCD", "CIE", "COR", "CTX", "DNE", "ENR",
+    "IAT", "MTE", "POP", "POS", "PPD", "RCK", "SHR", "TEL", "TRC", "TRX", "WEB",
+    "XCK",
+  ]
+  assert_eq(all_secs.length(), 23)
+  for s in all_secs {
+    let parsed = @spec.SecCode::parse(s)
+    assert_true(parsed is Some(_))
+    assert_eq(parsed.unwrap().as_str(), s)
+  }
+  assert_eq(@spec.SecCode::parse("ZZZ"), None)
+}
+
+///|
+test "NACHA service classes, transaction codes, return codes, and NOC codes" {
+  assert_eq(@spec.ServiceClass::parse(200), Some(@spec.Mixed))
+  assert_eq(@spec.ServiceClass::parse(220), Some(@spec.CreditsOnly))
+  assert_eq(@spec.ServiceClass::parse(225), Some(@spec.DebitsOnly))
+  assert_eq(
+    @spec.ServiceClass::parse(280),
+    Some(@spec.AutomatedAccountingAdvice),
+  )
+  assert_eq(@spec.ServiceClass::parse(299), None)
+
+  assert_eq(@spec.is_credit_tx(22), true)
+  assert_eq(@spec.is_debit_tx(27), true)
+  assert_eq(@spec.is_prenote_tx(23), true)
+  assert_eq(@spec.is_zero_dollar_tx(24), true)
+  assert_eq(@spec.is_adv_tx(81), true)
+  assert_true(@spec.lookup_transaction_code(32) is Some(_))
+  assert_eq(@spec.lookup_transaction_code(99), None)
+
+  assert_true(@spec.lookup_return_code("R01") is Some(_))
+  assert_true(@spec.lookup_return_code("R61") is Some(_))
+  assert_true(@spec.lookup_return_code("R71") is Some(_))
+  assert_true(@spec.lookup_return_code("R85") is Some(_))
+  assert_eq(@spec.lookup_return_code("R99"), None)
+
+  assert_true(@spec.lookup_noc_code("C01") is Some(_))
+  assert_true(@spec.lookup_noc_code("C13") is Some(_))
+  assert_true(@spec.lookup_noc_code("C61") is Some(_))
+  assert_eq(@spec.lookup_noc_code("C99"), None)
+}
