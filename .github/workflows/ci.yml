@@ -19,7 +19,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
 
@@ -34,6 +34,9 @@ jobs:
 
       - name: Check all targets (deny warnings)
         run: moon check --target all --deny-warn
+
+      - name: Build all targets (deny warnings)
+        run: moon build --target all --deny-warn
 
       - name: Format check
         run: moon fmt --check
@@ -59,15 +62,19 @@ jobs:
           moon run cmd/main -- validate examples/return_r01.ach
           moon run cmd/main -- corpus-check tests/corpus/valid tests/corpus/invalid
 
+      - name: Check CLI exit codes, JSON and fixed-width output
+        if: runner.os == 'Linux'
+        run: python3 tests/cli_test.py -v
+
   moov-ach-oracle:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version: "1.23"
           cache: false
