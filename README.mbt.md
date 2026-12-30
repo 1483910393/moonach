@@ -239,7 +239,7 @@ moon run cmd/main -- validate _build/recomputed.ach
 
 ## Verification
 
-The [CI workflow](https://github.com/1483910393/moonach/blob/main/.github/workflows/ci.yml) runs debug and release tests on Linux, macOS and Windows, checks browser interactions and requires at least 90% MoonBit coverage. The validator separates file, batch, entry, SEC, addenda and IAT rules. Regression tests check error locations, amount limits, malformed JSON, duplicate traces and IAT ordering.
+The [CI workflow](https://github.com/1483910393/moonach/blob/main/.github/workflows/ci.yml) runs debug and release tests on Linux and Windows, checks browser interactions and requires at least 90% MoonBit coverage. The validator separates file, batch, entry, SEC, addenda and IAT rules. Regression tests check error locations, amount limits, malformed JSON, duplicate traces and IAT ordering.
 
 Run these checks from the repository root with the toolchains for `native`, `js`, `wasm` and `wasm-gc` installed.
 

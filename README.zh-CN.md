@@ -69,7 +69,7 @@ import {
 
 ## 复现检查
 
-校验器按文件、批次、交易、SEC、附加记录和 IAT 拆分规则。新增测试覆盖错误位置、金额边界、异常 JSON、重复流水号和 IAT 记录顺序。持续集成在 Linux、macOS 和 Windows 运行调试和发布模式测试，同时运行浏览器交互测试，并要求 MoonBit 覆盖率至少达到 90%。
+校验器按文件、批次、交易、SEC、附加记录和 IAT 拆分规则。新增测试覆盖错误位置、金额边界、异常 JSON、重复流水号和 IAT 记录顺序。持续集成在 Linux 和 Windows 运行调试和发布模式测试，同时运行浏览器交互测试，并要求 MoonBit 覆盖率至少达到 90%。
 
 ```bash
 moon check --target all --deny-warn
