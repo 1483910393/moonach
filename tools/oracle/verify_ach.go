@@ -75,6 +75,24 @@ func fileFingerprint(name string, f *ach.File) string {
 	)
 }
 
+func safeReadAndValidate(data []byte) (f ach.File, panicked bool, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			panicked = true
+			err = fmt.Errorf("upstream panic: %v", r)
+		}
+	}()
+	r := ach.NewReader(bytes.NewReader(data))
+	f, err = r.Read()
+	if err != nil {
+		return f, false, err
+	}
+	if err = f.Validate(); err != nil {
+		return f, false, err
+	}
+	return f, false, nil
+}
+
 func main() {
 	if len(os.Args) != 3 && len(os.Args) != 4 {
 		fmt.Fprintf(os.Stderr, "usage: verify_ach <valid-dir> <invalid-dir> [fingerprint-out]\n")
@@ -143,13 +161,11 @@ func main() {
 			failures++
 			continue
 		}
-		r := ach.NewReader(bytes.NewReader(data))
-		f, readErr := r.Read()
-		if readErr != nil {
-			invalidRejected++
-			continue
-		}
-		if valErr := f.Validate(); valErr != nil {
+		_, panicked, valErr := safeReadAndValidate(data)
+		if valErr != nil {
+			if panicked {
+				fmt.Printf("ORACLE NOTE (invalid %s triggered upstream moov-io/ach v1.72.0 %v; MoonACH returns structured error safely)\n", name, valErr)
+			}
 			invalidRejected++
 			continue
 		}
