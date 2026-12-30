@@ -164,6 +164,18 @@ test "validator enforces MTE, POS, SHR, TRC, TRX, and RCK REDEPCHECK rules" {
     "\n"
   assert_eq(@validate.validate(@codec.parse(valid_pos).unwrap()).length(), 0)
 
+  // Without a year, February 29 is possible but February 30 is not.
+  for date in ["0229", "0430"] {
+    let raw = valid_pos.replace(old="1222AUTH", new=date + "AUTH")
+    assert_eq(@validate.validate(@codec.parse(raw).unwrap()).length(), 0)
+  }
+  for date in ["0230", "0431"] {
+    let raw = valid_pos.replace(old="1222AUTH", new=date + "AUTH")
+    assert_true(
+      has_code(@validate.validate(@codec.parse(raw).unwrap()), "ACH056"),
+    )
+  }
+
   // Invalid POS with bogus US state ZZ in Addenda02
   let bad_pos = [
       "101 021000021 0110000152612221430A094101JPMORGAN CHASE         FEDERAL RESERVE        REF00001",
@@ -391,4 +403,34 @@ test "validator enforces ADV, Dishonored Return, Contested Return, and Refused C
       "ACH048",
     ),
   )
+}
+
+///|
+test "file creation date and batch effective date are real calendar dates" {
+  let raw = valid_ppd_ach()
+  for date in ["000229", "240229", "261231", "260430"] {
+    let file = @codec.parse(raw.replace(old="2612221430", new=date + "1430")).unwrap()
+    assert_eq(@validate.validate(file).length(), 0)
+  }
+  for date in ["260229", "260231", "260431", "261131", "260000", "2x0228"] {
+    let file = @codec.parse(raw.replace(old="2612221430", new=date + "1430")).unwrap()
+    assert_true(has_code(@validate.validate(file), "ACH005"))
+    let batch = @codec.parse(raw.replace(old="261223", new=date)).unwrap()
+    assert_true(has_code(@validate.validate(batch), "ACH007"))
+  }
+  let bad = @codec.parse(raw.replace(old="261223   ", new="261223367")).unwrap()
+  assert_true(has_code(@validate.validate(bad), "ACH008"))
+  let blank = @codec.parse(raw.replace(old="261223", new="      ")).unwrap()
+  assert_eq(@validate.validate(blank).length(), 0)
+}
+
+///|
+test "correct totals and padding cannot make an empty file valid" {
+  let file = @codec.FileBuilder::new(
+    immediate_destination="021000021",
+    immediate_origin="011000015",
+    file_creation_date="261222",
+  ).build()
+  let parsed = @codec.parse(@codec.serialize(file)).unwrap()
+  assert_true(has_code(@validate.validate(parsed), "ACH016"))
 }

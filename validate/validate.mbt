@@ -2,23 +2,34 @@
 let hash_mod : Int64 = 10_000_000_000L
 
 ///|
+/// A two-digit year is interpreted in 2000..2099. Without a year, February
+/// 29 can be valid (for example the transaction date on Addenda02).
+fn valid_day(month : Int32, day : Int32, leap : Bool) -> Bool {
+  let last = match month {
+    2 => if leap { 29 } else { 28 }
+    4 | 6 | 9 | 11 => 30
+    1 | 3 | 5 | 7 | 8 | 10 | 12 => 31
+    _ => 0
+  }
+  day >= 1 && day <= last
+}
+
+///|
 fn is_valid_yymmdd(s : String) -> Bool {
-  if !@spec.is_all_digits(s) || s.length() != 6 {
+  if s.length() != 6 || !@spec.is_all_digits(s) {
     return false
   }
-  let mm = @spec.parse_int32_digits(@spec.slice_field(s, 2, 4)).unwrap_or(0)
-  let dd = @spec.parse_int32_digits(@spec.slice_field(s, 4, 6)).unwrap_or(0)
-  mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31
+  let ymd = @spec.parse_int32_digits(s).unwrap()
+  valid_day(ymd / 100 % 100, ymd % 100, ymd / 10000 % 4 == 0)
 }
 
 ///|
 fn is_valid_mmdd(s : String) -> Bool {
-  if !@spec.is_all_digits(s) || s.length() != 4 {
+  if s.length() != 4 || !@spec.is_all_digits(s) {
     return false
   }
-  let mm = @spec.parse_int32_digits(@spec.slice_field(s, 0, 2)).unwrap_or(0)
-  let dd = @spec.parse_int32_digits(@spec.slice_field(s, 2, 4)).unwrap_or(0)
-  mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31
+  let md = @spec.parse_int32_digits(s).unwrap()
+  valid_day(md / 100, md % 100, true)
 }
 
 ///|
@@ -84,6 +95,26 @@ fn is_valid_file_id_modifier(s : String) -> Bool {
 pub fn validate(file : @record.AchFile) -> Array[@record.ValidationIssue] {
   let issues : Array[@record.ValidationIssue] = []
   validate_file_header(file.header, issues)
+  if file.batches.is_empty() {
+    issues.push(
+      @record.ValidationIssue::error(
+        "ACH016", 2, 1, "batches", "An ACH file must contain at least one batch",
+      ),
+    )
+  }
+  // Do not run reconciliation with amounts that would overflow.
+  if file.check_amounts() is Some(err) {
+    issues.push(
+      @record.ValidationIssue::error(
+        "ACH036",
+        err.pos.line,
+        err.pos.col,
+        "amount",
+        err.message,
+      ),
+    )
+    return issues
+  }
 
   let seen_batches : Map[Int32, Bool] = Map([])
   let mut file_entry_addenda = 0
@@ -234,6 +265,24 @@ fn validate_batch(
   let c_line = ctl.line_num()
   let svc = hdr.service_class_code()
   let sec_raw = hdr.sec_code()
+  let (effective, settlement) = match hdr {
+    Standard(h) => (h.effective_entry_date, h.settlement_date)
+    Iat(h) => (h.effective_entry_date, h.settlement_date)
+  }
+  if effective != "      " && !is_valid_yymmdd(effective) {
+    issues.push(
+      @record.ValidationIssue::error(
+        "ACH007", h_line, 70, "effective_entry_date", "Invalid effective entry date (YYMMDD)",
+      ),
+    )
+  }
+  if settlement != "   " && !is_valid_julian_day(settlement) {
+    issues.push(
+      @record.ValidationIssue::error(
+        "ACH008", h_line, 76, "settlement_date", "Settlement day must be 001..366 or blank",
+      ),
+    )
+  }
 
   if @spec.ServiceClass::parse(svc) is None {
     issues.push(
@@ -697,7 +746,9 @@ fn validate_batch(
       }
     }
 
-    if !@spec.is_valid_aba_routing(routing9) {
+    if rdfi.length() != 8 ||
+      detail.check_digit().length() != 1 ||
+      !@spec.is_valid_aba_routing(routing9) {
       issues.push(
         @record.ValidationIssue::error(
           "ACH032",
@@ -2272,6 +2323,14 @@ fn validate_file_control(
   let expected_blocks = (non_padding_lines + @spec.blocking_factor - 1) /
     @spec.blocking_factor
 
+  let has_adv = file.batches.any(fn(batch) { batch.header.sec_code() == "ADV" })
+  if (ctl is Adv(_)) != has_adv {
+    issues.push(
+      @record.ValidationIssue::error(
+        "ACH017", c_line, 1, "file_control", "File control layout does not match batch SEC codes",
+      ),
+    )
+  }
   if ctl.batch_count() != file.batches.length() {
     issues.push(
       @record.ValidationIssue::error(
