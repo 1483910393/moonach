@@ -1,6 +1,6 @@
 ///|
 fn usage() -> Unit {
-  println("MoonACH CLI v0.2.0 (2024 NACHA Operating Rules)")
+  println("MoonACH CLI v0.2.1 (2024 NACHA Operating Rules)")
   println("Usage:")
   println("  moon run cmd/main")
   println("  moon run cmd/main -- validate <file.ach>")
@@ -27,7 +27,8 @@ fn cmd_validate(path : String) -> Int32 raise {
   let content = @fs.read_file_to_string(path)
   match @moonach.parse(content) {
     Err(err) => {
-      println("{\"valid\": false, \"parse_error\": \"\{err.format_human()}\"}")
+      let message = Json::string(err.format_human()).stringify()
+      println("{\"valid\": false, \"parse_error\": \{message}}")
       1
     }
     Ok(file) => {
@@ -68,6 +69,20 @@ fn print_ach_lines(out : String) -> Unit {
 }
 
 ///|
+fn emit_file(file : @record.AchFile) -> Int32 {
+  match @moonach.serialize_checked(file) {
+    Err(err) => {
+      println("encoding error: \{err.format_human()}")
+      1
+    }
+    Ok(text) => {
+      print_ach_lines(text)
+      0
+    }
+  }
+}
+
+///|
 fn cmd_format(path : String) -> Int32 raise {
   let content = @fs.read_file_to_string(path)
   match @moonach.parse(content) {
@@ -75,11 +90,7 @@ fn cmd_format(path : String) -> Int32 raise {
       println("parse error: \{err.format_human()}")
       1
     }
-    Ok(file) => {
-      let fixed = @moonach.recompute_controls(file)
-      print_ach_lines(@moonach.serialize(fixed))
-      0
-    }
+    Ok(file) => emit_file(@moonach.recompute_controls(file))
   }
 }
 
@@ -92,8 +103,12 @@ fn cmd_from_json(path : String) -> Int32 raise {
       1
     }
     Ok(file) => {
-      print_ach_lines(@moonach.serialize(@moonach.recompute_controls(file)))
-      0
+      let updated = @moonach.recompute_controls(file)
+      if has_errors(@moonach.validate(updated)) {
+        println(@moonach.summary_json(updated))
+        return 1
+      }
+      emit_file(updated)
     }
   }
 }
@@ -120,10 +135,7 @@ fn cmd_merge(paths : ArrayView[String]) -> Int32 raise {
       println("merge error: \{msg}")
       1
     }
-    Ok(merged) => {
-      print_ach_lines(@moonach.serialize(merged))
-      0
-    }
+    Ok(merged) => emit_file(merged)
   }
 }
 
