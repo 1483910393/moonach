@@ -16,20 +16,34 @@ fn renumber_batch(batch : @record.Batch, new_num : Int32) -> @record.Batch {
 }
 
 ///|
-fn batch_group_key(hdr : @record.BatchHeaderKind) -> String {
-  match hdr {
-    @record.BatchHeaderKind::Standard(bh) =>
-      "STD|\{bh.service_class_code}|\{bh.company_name}|\{bh.company_discretionary_data}|\{bh.company_identification}|\{bh.sec_code}|\{bh.company_entry_description}|\{bh.effective_entry_date}|\{bh.originator_status_code}|\{bh.odfi_identification}"
-    @record.BatchHeaderKind::Iat(ih) =>
-      "IAT|\{ih.service_class_code}|\{ih.foreign_exchange_indicator}|\{ih.foreign_exchange_ref_indicator}|\{ih.iso_destination_country}|\{ih.originator_identification}|\{ih.company_entry_description}|\{ih.iso_originating_currency}|\{ih.iso_destination_currency}|\{ih.effective_entry_date}|\{ih.originator_status_code}|\{ih.odfi_identification}"
+/// Compare the full typed header after clearing only the two position fields.
+#derive(Eq)
+priv struct BatchGroupKey {
+  header : @record.BatchHeaderKind
+}
+
+///|
+impl Hash for BatchGroupKey with fn hash_combine(self, hasher) {
+  // Use the fixed-width record for hashing. Equality still checks every raw field.
+  hasher.combine(self.header.to_line())
+}
+
+///|
+fn batch_group_key(hdr : @record.BatchHeaderKind) -> BatchGroupKey {
+  let header : @record.BatchHeaderKind = match hdr {
+    @record.BatchHeaderKind::Standard(h) =>
+      @record.BatchHeaderKind::Standard({ ..h, batch_number: 0, line_num: 0, })
+    @record.BatchHeaderKind::Iat(h) =>
+      @record.BatchHeaderKind::Iat({ ..h, batch_number: 0, line_num: 0, })
   }
+  { header, }
 }
 
 ///|
 fn rewrite_entry_trace(
   entry : @record.Entry,
   new_trace : String,
-  new_seq7 : Int32,
+  new_sequence : Int32,
 ) -> @record.Entry {
   let detail : @record.EntryDetailKind = match entry.detail {
     @record.EntryDetailKind::Standard(ed) =>
@@ -39,7 +53,7 @@ fn rewrite_entry_trace(
     @record.EntryDetailKind::Adv(ae) =>
       @record.EntryDetailKind::Adv({
         ..ae,
-        sequence_number: @spec.format_int32_zero(new_seq7 % 10000, 4),
+        sequence_number: @spec.format_int32_zero(new_sequence, 4),
       })
   }
   let addenda : Array[@record.Addenda] = []
@@ -48,25 +62,25 @@ fn rewrite_entry_trace(
       @record.Addenda::A02(a) =>
         @record.Addenda::A02({ ..a, trace_number: new_trace, })
       @record.Addenda::A05(a) =>
-        @record.Addenda::A05({ ..a, entry_detail_sequence: new_seq7, })
+        @record.Addenda::A05({ ..a, entry_detail_sequence: new_sequence, })
       @record.Addenda::A10(a) =>
-        @record.Addenda::A10({ ..a, entry_detail_sequence: new_seq7, })
+        @record.Addenda::A10({ ..a, entry_detail_sequence: new_sequence, })
       @record.Addenda::A11(a) =>
-        @record.Addenda::A11({ ..a, entry_detail_sequence: new_seq7, })
+        @record.Addenda::A11({ ..a, entry_detail_sequence: new_sequence, })
       @record.Addenda::A12(a) =>
-        @record.Addenda::A12({ ..a, entry_detail_sequence: new_seq7, })
+        @record.Addenda::A12({ ..a, entry_detail_sequence: new_sequence, })
       @record.Addenda::A13(a) =>
-        @record.Addenda::A13({ ..a, entry_detail_sequence: new_seq7, })
+        @record.Addenda::A13({ ..a, entry_detail_sequence: new_sequence, })
       @record.Addenda::A14(a) =>
-        @record.Addenda::A14({ ..a, entry_detail_sequence: new_seq7, })
+        @record.Addenda::A14({ ..a, entry_detail_sequence: new_sequence, })
       @record.Addenda::A15(a) =>
-        @record.Addenda::A15({ ..a, entry_detail_sequence: new_seq7, })
+        @record.Addenda::A15({ ..a, entry_detail_sequence: new_sequence, })
       @record.Addenda::A16(a) =>
-        @record.Addenda::A16({ ..a, entry_detail_sequence: new_seq7, })
+        @record.Addenda::A16({ ..a, entry_detail_sequence: new_sequence, })
       @record.Addenda::A17(a) =>
-        @record.Addenda::A17({ ..a, entry_detail_sequence: new_seq7, })
+        @record.Addenda::A17({ ..a, entry_detail_sequence: new_sequence, })
       @record.Addenda::A18(a) =>
-        @record.Addenda::A18({ ..a, entry_detail_sequence: new_seq7, })
+        @record.Addenda::A18({ ..a, entry_detail_sequence: new_sequence, })
       @record.Addenda::A98(a) =>
         @record.Addenda::A98({ ..a, trace_number: new_trace, })
       @record.Addenda::A99(a) =>
@@ -78,39 +92,63 @@ fn rewrite_entry_trace(
 }
 
 ///|
+/// ADV assigns four digits independently for each operator routing and Julian day.
+/// Standard and IAT traces have seven sequence digits following the ODFI.
+fn trace_range(
+  detail : @record.EntryDetailKind,
+  odfi : String,
+) -> (String, Int32, Int32) {
+  match detail {
+    @record.EntryDetailKind::Adv(a) =>
+      (a.ach_operator_routing + a.julian_day, 4, 9_999)
+    _ => (odfi, 7, 9_999_999)
+  }
+}
+
+///|
 fn dedupe_batch_traces(
   odfi : String,
   entries : Array[@record.Entry],
-) -> Array[@record.Entry] {
-  let seen : Map[String, Bool] = Map([])
-  let mut next_seq = 1
-  for e in entries {
-    let t = e.detail.trace_number()
-    let tail = @spec.parse_int32_digits(@spec.slice_field(t, 8, 15)).unwrap_or(
-      0,
-    )
-    if tail >= next_seq {
-      next_seq = tail + 1
+) -> Array[@record.Entry]? {
+  // Reserve all input traces up front. A false value means the first occurrence
+  // has yet to be emitted, so an earlier duplicate cannot take its number.
+  let emitted : Map[String, Bool] = Map([])
+  let next_by_prefix : Map[String, Int32] = Map([])
+  for entry in entries {
+    let trace = entry.detail.trace_number()
+    emitted.set(trace, false)
+    let (prefix, width, _) = trace_range(entry.detail, odfi)
+    let suffix = @spec.slice_field(trace, 15 - width, 15)
+    let seq = @spec.parse_int32_digits(suffix).unwrap_or(0)
+    if seq >= next_by_prefix.get_or_default(prefix, 1) {
+      next_by_prefix.set(prefix, seq + 1)
     }
   }
   let out : Array[@record.Entry] = []
-  for e in entries {
-    let t = e.detail.trace_number()
-    if seen.contains(t) {
-      let mut candidate = odfi + @spec.format_int32_zero(next_seq, 7)
-      while seen.contains(candidate) {
-        next_seq += 1
-        candidate = odfi + @spec.format_int32_zero(next_seq, 7)
-      }
-      seen.set(candidate, true)
-      out.push(rewrite_entry_trace(e, candidate, next_seq))
-      next_seq += 1
-    } else {
-      seen.set(t, true)
-      out.push(e)
+  for entry in entries {
+    let trace = entry.detail.trace_number()
+    if !emitted[trace] {
+      emitted.set(trace, true)
+      out.push(entry)
+      continue
     }
+    let (prefix, width, limit) = trace_range(entry.detail, odfi)
+    let next = next_by_prefix.get_or_default(prefix, 1)
+    let first = if next > limit { 1 } else { next }
+    let mut seq = first
+    let mut candidate = prefix + @spec.format_int32_zero(seq, width)
+    while emitted.contains(candidate) {
+      seq = if seq == limit { 1 } else { seq + 1 }
+      if seq == first {
+        return None
+      }
+      candidate = prefix + @spec.format_int32_zero(seq, width)
+    }
+    emitted.set(candidate, true)
+    next_by_prefix.set(prefix, seq + 1)
+    out.push(rewrite_entry_trace(entry, candidate, seq))
   }
-  out
+  Some(out)
 }
 
 ///|
@@ -137,49 +175,44 @@ pub fn merge_files(
     padding_lines: 0,
     total_lines: 0,
   }
+  if combined.check_amounts() is Some(err) {
+    return Err(err.format_human())
+  }
   Ok(recompute_controls(combined))
 }
 
 ///|
 /// Consolidate batches that share identical NACHA batch header attributes, deduplicating trace numbers
 /// and recomputing all BatchControl and FileControl totals.
+/// Groups that exhaust the available trace numbers retain their original batches.
 pub fn flatten_batches(file : @record.AchFile) -> @record.AchFile {
-  let key_to_idx : Map[String, Int32] = Map([])
-  let grouped_headers : Array[@record.BatchHeaderKind] = []
-  let grouped_controls : Array[@record.BatchControlKind] = []
-  let grouped_entries : Array[Array[@record.Entry]] = []
-
+  let groups : Map[BatchGroupKey, Array[@record.Entry]] = Map([])
   for b in file.batches {
-    let key = batch_group_key(b.header)
-    match key_to_idx.get(key) {
-      Some(idx) =>
-        for e in b.entries {
-          grouped_entries[idx].push(e)
-        }
-      None => {
-        let idx = grouped_headers.length()
-        key_to_idx.set(key, idx)
-        grouped_headers.push(b.header)
-        grouped_controls.push(b.control)
-        let arr : Array[@record.Entry] = []
-        for e in b.entries {
-          arr.push(e)
-        }
-        grouped_entries.push(arr)
-      }
+    let entries = groups.get_or_init(batch_group_key(b.header), fn() { [] })
+    for entry in b.entries {
+      entries.push(entry)
     }
   }
 
+  // Emit merged groups at their first occurrence. If any prefix is full,
+  // keep every original batch of that group in its original relative order.
+  let keep_separate : Map[BatchGroupKey, Bool] = Map([])
   let new_batches : Array[@record.Batch] = []
-  for i = 0; i < grouped_headers.length(); i = i + 1 {
-    let odfi = grouped_headers[i].odfi_identification()
-    let entries = dedupe_batch_traces(odfi, grouped_entries[i])
-    let batch : @record.Batch = {
-      header: grouped_headers[i],
-      entries,
-      control: grouped_controls[i],
+  for b in file.batches {
+    let key = batch_group_key(b.header)
+    let batch = match groups.remove_and_get(key) {
+      Some(group) =>
+        match dedupe_batch_traces(b.header.odfi_identification(), group) {
+          Some(entries) => { ..b, entries, }
+          None => {
+            keep_separate.set(key, true)
+            b
+          }
+        }
+      None if keep_separate.contains(key) => b
+      None => continue
     }
-    new_batches.push(renumber_batch(batch, i + 1))
+    new_batches.push(renumber_batch(batch, new_batches.length() + 1))
   }
   let combined : @record.AchFile = {
     header: file.header,

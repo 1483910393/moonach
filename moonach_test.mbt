@@ -37,6 +37,7 @@ test "root facade end-to-end parse, validate, recompute_controls, serialize, and
       company_identification="1234567890",
       sec_code="PPD",
       company_entry_description="PAYROLL",
+      company_descriptive_date="261222",
       effective_entry_date="261223",
       odfi_identification="01100001",
     )
