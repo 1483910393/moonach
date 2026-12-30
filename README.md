@@ -8,7 +8,7 @@ The checks target selected rules from the **2024 NACHA Operating Rules & Guideli
 
 ## Try the CLI from source
 
-Use MoonBit with `moonc` 1.0.0-rc3 or newer. The CLI examples use the default `wasm-gc` target. On Windows, native builds and `--target all` tests require an [MSVC-compatible toolchain](https://docs.moonbitlang.com/en/stable/toolchain/moon/package.html) with C++ tools and the Windows SDK (`cl.exe` or `clang-cl.exe`).
+Use MoonBit with `moonc` 1.0.0-rc3 or newer. The CLI examples use the toolchain default (`wasm` on the tested version). On Windows, native builds and `--target all` tests require an [MSVC-compatible toolchain](https://docs.moonbitlang.com/en/stable/toolchain/moon/package.html) with C++ tools and the Windows SDK (`cl.exe` or `clang-cl.exe`).
 
 ```bash
 git clone https://github.com/1483910393/moonach.git
@@ -157,7 +157,7 @@ moon run cmd/main -- corpus-fingerprint tests/corpus/valid
 
 Run `python3 tests/cli_test.py -v` after building the debug `wasm-gc` CLI to check exit codes and redirected output. The corpus contains **65 valid and 45 invalid files**. For each valid file, `corpus-check` recalculates controls, revalidates the serialized file and checks that its JSON round-trip preserves the resulting ACH bytes. It also checks that MoonACH rejects each invalid file.
 
-CI runs [a separate Go harness](https://github.com/1483910393/moonach/blob/main/tools/oracle/verify_ach.go) using `moov-io/ach` v1.72.0. For the 65 valid files, `diff -u` compares the batch count, block count, entry/addenda count, entry hash, debit and credit totals, and SEC codes in batch-number order. For the 45 invalid files, CI checks rejection only. The harness reports a recovered upstream panic as a rejection. Error messages and individual transaction fields are outside this comparison.
+CI runs [a separate Go harness](https://github.com/1483910393/moonach/blob/main/tools/oracle/verify_ach.go) using Go 1.26 and `moov-io/ach` v1.72.0. For the 65 valid files, `diff -u` compares the batch count, block count, entry/addenda count, entry hash, debit and credit totals, and SEC codes in batch-number order. For the 45 invalid files, CI checks rejection only. The harness reports a recovered upstream panic as a rejection. Error messages and individual transaction fields are outside this comparison.
 
 ## Benchmarks (`moon bench --release --target wasm-gc`)
 
