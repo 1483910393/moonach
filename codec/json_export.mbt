@@ -1,19 +1,6 @@
 ///|
 fn json_escape(s : String) -> String {
-  let buf = StringBuilder()
-  buf.write_char('"')
-  for ch in s {
-    match ch {
-      '"' => buf.write_string("\\\"")
-      '\\' => buf.write_string("\\\\")
-      '\n' => buf.write_string("\\n")
-      '\r' => buf.write_string("\\r")
-      '\t' => buf.write_string("\\t")
-      _ => buf.write_char(ch)
-    }
-  }
-  buf.write_char('"')
-  buf.to_string()
+  Json::string(s).stringify()
 }
 
 ///|

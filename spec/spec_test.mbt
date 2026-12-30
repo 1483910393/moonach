@@ -102,3 +102,20 @@ test "US state, ISO 3166-1 country, ISO 4217 currency, and IAT tx type code tabl
   assert_eq(@spec.is_valid_iat_tx_type("WEB"), true)
   assert_eq(@spec.is_valid_iat_tx_type("ZZZ"), false)
 }
+
+///|
+test "decimal parsers reject overflow before multiplication or narrowing" {
+  assert_eq(
+    @spec.parse_uint64_digits("09223372036854775807"),
+    Some(9_223_372_036_854_775_807L),
+  )
+  for
+    text in [
+      "9223372036854775808", "18446744073709551616", "99999999999999999999",
+    ] {
+    assert_eq(@spec.parse_uint64_digits(text), None)
+    assert_eq(@spec.parse_int32_digits(text), None)
+  }
+  assert_eq(@spec.parse_int32_digits("2147483647"), Some(2_147_483_647))
+  assert_eq(@spec.parse_int32_digits("2147483648"), None)
+}

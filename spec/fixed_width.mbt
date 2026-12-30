@@ -135,7 +135,7 @@ pub fn format_int32_zero(v : Int32, width : Int32) -> String {
 
 ///|
 /// Parse an ASCII decimal digit string into a non-negative `Int64`.
-/// Rejects empty strings, signs, whitespace, and non-digit characters.
+/// Rejects empty strings, signs, whitespace, non-digits, and values above Int64.MAX.
 pub fn parse_uint64_digits(s : String) -> Int64? {
   let chars = s.to_array()
   if chars.is_empty() {
@@ -146,7 +146,13 @@ pub fn parse_uint64_digits(s : String) -> Int64? {
     if ch < '0' || ch > '9' {
       return None
     }
-    acc = acc * 10L + (ch.to_int() - '0'.to_int()).to_int64()
+    let digit = (ch.to_int() - '0'.to_int()).to_int64()
+    // A 20-column ADV total can exceed the signed 64-bit range.
+    if acc > 922_337_203_685_477_580L ||
+      (acc == 922_337_203_685_477_580L && digit > 7L) {
+      return None
+    }
+    acc = acc * 10L + digit
   }
   Some(acc)
 }

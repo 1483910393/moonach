@@ -18,6 +18,8 @@ pub fn recompute_controls(@record.AchFile) -> @record.AchFile
 
 pub fn serialize(@record.AchFile) -> String
 
+pub fn serialize_checked(@record.AchFile) -> Result[String, @record.ParseError]
+
 pub fn split_by_sec(@record.AchFile) -> Array[(String, @record.AchFile)]
 
 pub fn summary_json(@record.AchFile, Array[@record.ValidationIssue]) -> String

@@ -40,6 +40,7 @@ pub(all) struct AchFile {
   padding_lines : Int32
   total_lines : Int32
 }
+pub fn AchFile::check_amounts(Self) -> ParseError?
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Addenda {

@@ -14,6 +14,15 @@ pub fn serialize(file : @record.AchFile) -> String {
 }
 
 ///|
+/// Reject unrepresentable amounts, control totals or non-ASCII output records.
+/// Run validate separately to check business rules and reconcile control data.
+pub fn serialize_checked(
+  file : @record.AchFile,
+) -> Result[String, @record.ParseError] {
+  @codec.serialize_checked(file)
+}
+
+///|
 /// Validate an `@record.AchFile` against the 2024 NACHA Operating Rules.
 pub fn validate(file : @record.AchFile) -> Array[@record.ValidationIssue] {
   @validate.validate(file)
