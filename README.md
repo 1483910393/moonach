@@ -1,10 +1,21 @@
 # MoonACH
 
-**v0.2.1** · [中文快速上手](https://github.com/1483910393/moonach/blob/main/README.zh-CN.md) · [Mooncakes](https://mooncakes.io/docs/1483910393/moonach) · [GitHub](https://github.com/1483910393/moonach) · [CI](https://github.com/1483910393/moonach/actions/workflows/ci.yml)
+**v0.3.0** · [Playground](https://1483910393.github.io/moonach/) · [中文快速上手](https://github.com/1483910393/moonach/blob/main/README.zh-CN.md) · [Mooncakes](https://mooncakes.io/docs/1483910393/moonach) · [GitHub](https://github.com/1483910393/moonach) · [CI](https://github.com/1483910393/moonach/actions/workflows/ci.yml)
 
-MoonACH is a MoonBit library and CLI for reading, validating and writing 94-byte ACH payment records. It handles standard, IAT and ADV layouts, 23 Standard Entry Class (SEC) codes and 13 addenda types (`02`, `05`, `10`–`18`, `98`, `99`). Use it to inspect a file, recalculate controls, convert between ACH and JSON, or merge and split batches.
+MoonACH provides a MoonBit library, CLI and browser playground for reading, validating and writing 94-byte ACH payment records. It handles standard, IAT and ADV layouts, 23 Standard Entry Class (SEC) codes and 13 addenda types (`02`, `05`, `10`–`18`, `98`, `99`). Use it to inspect a file, recalculate controls, convert between ACH and JSON, or merge and split batches.
 
 The checks target selected rules from the **2024 NACHA Operating Rules & Guidelines**. A passing result means the implemented checks found no errors. It does not certify compliance or guarantee bank acceptance.
+
+## Try the browser playground
+
+Open the [Playground](https://1483910393.github.io/moonach/) and select **Payroll**. The bilingual playground runs the same MoonBit library as the CLI, compiled to JavaScript. Files stay in your browser. **Use only the built-in examples or de-identified samples.** The demo accepts ASCII ACH files up to 256 KiB.
+
+1. Select line 3 and click **Amount** to highlight columns 30–39.
+2. Choose **Edit source**, change `0000350000` to `0000350001` on that line and click **Validate**. Click `ACH027` or `ACH013` to locate the stale batch or file total.
+3. Click **Recalculate controls**. Validation should pass with total credits of **$5,250.51**. Use **Save** in **Records** or **JSON** to download the corresponding file.
+4. Switch to **Errors** and recalculate. `ACH032` remains because a routing check digit is wrong.
+
+The other samples cover returns, IAT and ADV. At build time, the playground derives 23 record layouts from the MoonBit field declarations and checks that each spans 94 bytes.
 
 ## Try the CLI from source
 
@@ -19,6 +30,17 @@ moon run cmd/main -- validate examples/payroll_ppd.ach
 ```
 
 The sample has one batch, two entries and one addendum. Check the JSON output for `"valid": true`, `"error_count": 0` and `"total_credit_cents": 525050`. Running `moon run cmd/main` without arguments validates the same file.
+
+## Run the playground locally
+
+From the cloned repository root, with `moon`, Node.js and Python 3 on your path, run the following commands and open [127.0.0.1:8080](http://127.0.0.1:8080/).
+
+```bash
+node tools/build_web.mjs
+python -m http.server 8080 --bind 127.0.0.1 --directory _build/playground
+```
+
+Use `python3` if that is the name of your Python 3 executable. To run the browser tests after building, install `playwright==1.66.1` in a Python virtual environment, run `python -m playwright install chromium`, then run `python tests/playground_test.py -v`. The tests start their own local server.
 
 ## Install the library
 
@@ -40,7 +62,7 @@ import {
 ### Amounts and validation
 
 - Supply amounts as non-negative integer cents. For example, `350000L` means $3,500.00. Amounts and totals must fit their fixed-width fields and stay within 0 to 9,223,372,036,854,775,807 (`Int64` maximum). The parser rejects ADV control totals above that limit even though the field has 20 digits.
-- Use `@moonach.validate(file)` for business rules, routing checks and control totals. Call `@moonach.serialize_checked(file)` to check monetary ranges, transaction codes, routing field widths and printable 94-byte output records before writing. It returns the encoded string or a `ParseError`. The examples unwrap known inputs. Handle `Err` when processing external data.
+- Use `@moonach.validate(file)` for business rules, routing checks and control totals. Call `@moonach.serialize_checked(file)` to check monetary ranges, transaction codes, routing field widths and digits and printable 94-byte output records before writing. It returns the encoded string or a `ParseError`. The examples unwrap known inputs. Handle `Err` when processing external data.
 - JSON accepts unsigned integer tokens and strings of decimal digits. Duplicate keys, fractions, exponents and overlong fields are rejected. Omit entire control objects to request recalculation, or include both debit and credit totals in each supplied control. The CLI validates the recalculated file before writing it.
 - Two-digit years are interpreted as 2000–2099. Batch consolidation compares all header attributes except the record location and batch number. If a trace sequence has no free numbers, the group keeps its original batches.
 
@@ -69,6 +91,14 @@ test "validate and round-trip a payroll file" {
       individual_name="JANE DOE",
       addenda05=["DECEMBER PAYROLL BONUS"],
     )
+    .add_entry(
+      transaction_code=32,
+      rdfi_routing9="121042882",
+      dfi_account_number="9876543210",
+      amount=175050L,
+      identification_number="EMP0002",
+      individual_name="JOHN SMITH",
+    )
     .build()
 
   let file = @moonach.FileBuilder::new(
@@ -83,6 +113,7 @@ test "validate and round-trip a payroll file" {
     .build()
 
   assert_eq(@moonach.validate(file).length(), 0)
+  assert_eq(file.control.total_credit(), 525050L)
   let ach_text = @moonach.serialize_checked(file).unwrap()
   let json_text = @moonach.to_json(file)
   let restored = @moonach.from_json(json_text).unwrap()
@@ -121,11 +152,13 @@ moonach/
 ├── spec/       # 94-byte fixed-width primitives, ABA mod-10 checksum, 23 SEC / Return / NOC / US / ISO tables
 ├── record/     # Typed ADTs for Record Types 1/5/6/7/8/9 (Standard, IAT, ADV, Addenda 02/05/10-18/98/99)
 ├── codec/      # Parser, serializer, Entry Hash / control recomputation, JSON export/import, merge/flatten/split, builders
-├── validate/   # Validation rules with structured diagnostics (rule code, severity, line/col, field)
+├── validate/   # File, batch, entry, SEC, addenda and IAT rules with structured diagnostics
 ├── cmd/main/   # Standalone CLI (validate, inspect, format, from-json, merge, corpus-check, corpus-fingerprint)
+├── cmd/web/    # MoonBit exports for browser validation, inspection and recalculation
+├── web/        # Bilingual record viewer, editor, diagnostics and downloads
 ├── examples/   # Runnable sample ACH files (payroll_ppd.ach, return_r01.ach, bad_hash.ach)
 ├── tests/      # Shared 110-file ACH corpus (65 valid + 45 invalid covering all 23 SEC codes & 13 Addenda types)
-└── tools/      # Isolated Go black-box differential oracle harness invoking github.com/moov-io/ach@v1.72.0
+└── tools/      # Playground build script and Go comparison harness
 ```
 
 ## SEC codes and selected checks
@@ -142,7 +175,9 @@ moonach/
 
 ## Verification
 
-The [CI workflow](https://github.com/1483910393/moonach/blob/main/.github/workflows/ci.yml) tests the pure MoonBit core on Linux, macOS and Windows in debug and release modes. Run the following checks from the repository root with the toolchains for `native`, `js`, `wasm` and `wasm-gc` installed.
+The [CI workflow](https://github.com/1483910393/moonach/blob/main/.github/workflows/ci.yml) runs debug and release tests on Linux, macOS and Windows, checks browser interactions and requires at least 90% MoonBit coverage. The validator separates file, batch, entry, SEC, addenda and IAT rules. Regression tests check error locations, amount limits, malformed JSON, duplicate traces and IAT ordering.
+
+Run these checks from the repository root with the toolchains for `native`, `js`, `wasm` and `wasm-gc` installed.
 
 ```bash
 moon check --target all --deny-warn
@@ -153,6 +188,7 @@ moon fmt --check
 moon info
 moon run cmd/main -- corpus-check tests/corpus/valid tests/corpus/invalid
 moon run cmd/main -- corpus-fingerprint tests/corpus/valid
+moon coverage analyze -- -f full_summary
 ```
 
 Run `python3 tests/cli_test.py -v` after building the debug `wasm-gc` CLI to check exit codes and redirected output. The corpus contains **65 valid and 45 invalid files**. For each valid file, `corpus-check` recalculates controls, revalidates the serialized file and checks that its JSON round-trip preserves the resulting ACH bytes. It also checks that MoonACH rejects each invalid file.
@@ -161,7 +197,7 @@ CI runs [a separate Go harness](https://github.com/1483910393/moonach/blob/main/
 
 ## Benchmarks (`moon bench --release --target wasm-gc`)
 
-Measured on Windows x64 (Intel Core i7-13650HX, `moonc v1.0.0-rc3+59b6157b9`) with `bench_test.mbt` and PPD entries with Addenda05. Timings depend on hardware and system load.
+Reference measurements from v0.2.1 on Windows x64 (Intel Core i7-13650HX, `moonc v1.0.0-rc3+59b6157b9`) with `bench_test.mbt` and PPD entries with Addenda05. Timings depend on hardware and system load.
 
 | Benchmark | Mean ± σ | Range |
 | :--- | ---: | ---: |
