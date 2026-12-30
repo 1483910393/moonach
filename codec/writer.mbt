@@ -40,8 +40,8 @@ pub fn serialize(file : @record.AchFile) -> String {
 }
 
 ///|
-/// Check monetary field ranges, totals and each 94-byte output line before
-/// emitting the file. This does not replace business rule validation.
+/// Check monetary ranges, transaction code width, RDFI digits and 94-byte
+/// printable ASCII output. ABA checksum and control reconciliation belong to validate.
 pub fn serialize_checked(
   file : @record.AchFile,
 ) -> Result[String, @record.ParseError] {
@@ -74,10 +74,19 @@ pub fn serialize_checked(
           ),
         )
       }
-      if d.rdfi_identification().length() != 8 || d.check_digit().length() != 1 {
+      let rdfi = d.rdfi_identification()
+      if rdfi.length() != 8 || !@spec.is_all_digits(rdfi) {
         return Err(
           @record.ParseError::new(
-            line_num, 4, "RDFI requires eight digits and one check digit",
+            line_num, 4, "RDFI identification must be eight ASCII digits",
+          ),
+        )
+      }
+      let digit = d.check_digit()
+      if digit.length() != 1 || !@spec.is_all_digits(digit) {
+        return Err(
+          @record.ParseError::new(
+            line_num, 12, "RDFI check digit must be one ASCII digit",
           ),
         )
       }
