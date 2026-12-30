@@ -4,3 +4,7 @@ import {
   "1483910393/moonach/codec",
   "1483910393/moonach/validate",
 }
+
+import {
+  "moonbitlang/core/bench",
+} for "test"
