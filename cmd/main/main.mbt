@@ -1,11 +1,13 @@
 ///|
 fn usage() -> Unit {
-  println("MoonACH CLI v0.1.0 (2024 NACHA Operating Rules)")
+  println("MoonACH CLI v0.2.0 (2024 NACHA Operating Rules)")
   println("Usage:")
   println("  moon run cmd/main")
   println("  moon run cmd/main -- validate <file.ach>")
   println("  moon run cmd/main -- inspect <file.ach>")
   println("  moon run cmd/main -- format <file.ach>")
+  println("  moon run cmd/main -- from-json <file.json>")
+  println("  moon run cmd/main -- merge <f1.ach> <f2.ach> ...")
   println("  moon run cmd/main -- corpus-check <valid-dir> <invalid-dir>")
 }
 
@@ -55,6 +57,16 @@ fn cmd_inspect(path : String) -> Int32 raise {
 }
 
 ///|
+fn print_ach_lines(out : String) -> Unit {
+  for raw in out.split("\n") {
+    let line = raw.to_owned()
+    if !line.is_empty() {
+      println(line)
+    }
+  }
+}
+
+///|
 fn cmd_format(path : String) -> Int32 raise {
   let content = @fs.read_file_to_string(path)
   match @moonach.parse(content) {
@@ -64,13 +76,51 @@ fn cmd_format(path : String) -> Int32 raise {
     }
     Ok(file) => {
       let fixed = @moonach.recompute_controls(file)
-      let out = @moonach.serialize(fixed)
-      for raw in out.split("\n") {
-        let line = raw.to_owned()
-        if !line.is_empty() {
-          println(line)
-        }
+      print_ach_lines(@moonach.serialize(fixed))
+      0
+    }
+  }
+}
+
+///|
+fn cmd_from_json(path : String) -> Int32 raise {
+  let content = @fs.read_file_to_string(path)
+  match @moonach.from_json(content) {
+    Err(err) => {
+      println("json error: \{err.format_human()}")
+      1
+    }
+    Ok(file) => {
+      print_ach_lines(@moonach.serialize(@moonach.recompute_controls(file)))
+      0
+    }
+  }
+}
+
+///|
+fn cmd_merge(paths : ArrayView[String]) -> Int32 raise {
+  if paths.length() < 2 {
+    println("merge requires at least two ACH file paths")
+    return 2
+  }
+  let files : Array[@record.AchFile] = []
+  for p in paths {
+    let content = @fs.read_file_to_string(p)
+    match @moonach.parse(content) {
+      Err(err) => {
+        println("parse error in \{p}: \{err.format_human()}")
+        return 1
       }
+      Ok(file) => files.push(file)
+    }
+  }
+  match @moonach.merge_files(files) {
+    Err(msg) => {
+      println("merge error: \{msg}")
+      1
+    }
+    Ok(merged) => {
+      print_ach_lines(@moonach.serialize(merged))
       0
     }
   }
@@ -166,6 +216,8 @@ fn execute(args : ArrayView[String]) -> Int32 raise {
     ["validate", path] => cmd_validate(path)
     ["inspect", path] => cmd_inspect(path)
     ["format", path] => cmd_format(path)
+    ["from-json", path] => cmd_from_json(path)
+    ["merge", .. rest] => cmd_merge(rest)
     ["corpus-check", valid_dir, invalid_dir] =>
       cmd_corpus_check(valid_dir, invalid_dir)
     ["--help"] | ["-h"] | ["help"] => {

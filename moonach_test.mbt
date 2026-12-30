@@ -25,4 +25,48 @@ test "root facade end-to-end parse, validate, recompute_controls, serialize, and
   assert_true(summary.contains("\"valid\": true"))
   assert_true(summary.contains("\"total_credit_cents\": 525050"))
   assert_true(summary.contains("\"entry_hash\": 14204290"))
+
+  // End-to-end JSON round-trip + builder + merge/flatten/split + validate == 0 issues
+  let from_j = @moonach.from_json(@moonach.to_json(file)).unwrap()
+  assert_eq(@moonach.serialize(from_j), raw)
+  assert_eq(@moonach.validate(from_j).length(), 0)
+
+  let built_batch = @moonach.BatchBuilder::new(
+      service_class_code=220,
+      company_name="ACME CORP",
+      company_identification="1234567890",
+      sec_code="PPD",
+      company_entry_description="PAYROLL",
+      effective_entry_date="261223",
+      odfi_identification="01100001",
+    )
+    .add_entry(
+      transaction_code=22,
+      rdfi_routing9="021000021",
+      dfi_account_number="12345678901234567",
+      amount=50000L,
+      individual_name="ALICE CHEN",
+      addenda05=["YEAR END BONUS"],
+    )
+    .build()
+  let built_file = @moonach.FileBuilder::new(
+      immediate_destination=" 021000021",
+      immediate_origin=" 011000015",
+      file_creation_date="261222",
+      file_creation_time="1430",
+      immediate_destination_name="JPMORGAN CHASE",
+      immediate_origin_name="FEDERAL RESERVE",
+    )
+    .add_batch(built_batch)
+    .build()
+  assert_eq(@moonach.validate(built_file).length(), 0)
+  let merged = @moonach.merge_files([file, built_file]).unwrap()
+  assert_eq(@moonach.validate(merged).length(), 0)
+  let flattened = @moonach.flatten_batches(merged)
+  assert_eq(@moonach.validate(flattened).length(), 0)
+  assert_eq(flattened.batches.length(), 1)
+  assert_eq(flattened.batches[0].entries.length(), 3)
+  let split = @moonach.split_by_sec(flattened)
+  assert_eq(split.length(), 1)
+  assert_eq(@moonach.validate(split[0].1).length(), 0)
 }

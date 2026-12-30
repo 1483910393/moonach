@@ -1,4 +1,7 @@
 ///|
+pub using @codec {type FileBuilder, type BatchBuilder}
+
+///|
 /// Parse a 94-byte fixed-width NACHA ACH text file into a structured `@record.AchFile`.
 pub fn parse(input : String) -> Result[@record.AchFile, @record.ParseError] {
   @codec.parse(input)
@@ -48,9 +51,15 @@ pub fn lookup_noc_code(code : String) -> @spec.CodeDescription? {
 }
 
 ///|
-/// Export a parsed `@record.AchFile` as structured JSON.
+/// Export a parsed `@record.AchFile` as lossless structured JSON.
 pub fn to_json(file : @record.AchFile) -> String {
   @codec.to_json(file)
+}
+
+///|
+/// Decode a structured JSON representation back into a `@record.AchFile`.
+pub fn from_json(input : String) -> Result[@record.AchFile, @record.ParseError] {
+  @codec.from_json(input)
 }
 
 ///|
@@ -58,4 +67,24 @@ pub fn to_json(file : @record.AchFile) -> String {
 pub fn summary_json(file : @record.AchFile) -> String {
   let issues = @validate.validate(file)
   @codec.summary_json(file, issues)
+}
+
+///|
+/// Merge multiple ACH files into a single valid ACH file with recomputed controls.
+pub fn merge_files(
+  files : Array[@record.AchFile],
+) -> Result[@record.AchFile, String] {
+  @codec.merge_files(files)
+}
+
+///|
+/// Consolidate batches with matching header metadata and deduplicate trace numbers.
+pub fn flatten_batches(file : @record.AchFile) -> @record.AchFile {
+  @codec.flatten_batches(file)
+}
+
+///|
+/// Split an ACH file into separate valid ACH files grouped by SEC code.
+pub fn split_by_sec(file : @record.AchFile) -> Array[(String, @record.AchFile)] {
+  @codec.split_by_sec(file)
 }

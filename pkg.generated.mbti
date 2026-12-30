@@ -2,6 +2,7 @@
 package "1483910393/moonach"
 
 import {
+  "1483910393/moonach/codec",
   "1483910393/moonach/record",
   "1483910393/moonach/spec",
 }
@@ -9,17 +10,25 @@ import {
 // Values
 pub fn aba_check_digit(String) -> Result[Char, String]
 
+pub fn flatten_batches(@record.AchFile) -> @record.AchFile
+
+pub fn from_json(String) -> Result[@record.AchFile, @record.ParseError]
+
 pub fn is_valid_aba_routing(String) -> Bool
 
 pub fn lookup_noc_code(String) -> @spec.CodeDescription?
 
 pub fn lookup_return_code(String) -> @spec.CodeDescription?
 
+pub fn merge_files(Array[@record.AchFile]) -> Result[@record.AchFile, String]
+
 pub fn parse(String) -> Result[@record.AchFile, @record.ParseError]
 
 pub fn recompute_controls(@record.AchFile) -> @record.AchFile
 
 pub fn serialize(@record.AchFile) -> String
+
+pub fn split_by_sec(@record.AchFile) -> Array[(String, @record.AchFile)]
 
 pub fn summary_json(@record.AchFile) -> String
 
@@ -32,5 +41,8 @@ pub fn validate(@record.AchFile) -> Array[@record.ValidationIssue]
 // Types and methods
 
 // Type aliases
+pub using @codec {type BatchBuilder}
+
+pub using @codec {type FileBuilder}
 
 // Traits

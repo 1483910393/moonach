@@ -6,11 +6,19 @@ import {
 }
 
 // Values
+pub fn flatten_batches(@record.AchFile) -> @record.AchFile
+
+pub fn from_json(String) -> Result[@record.AchFile, @record.ParseError]
+
+pub fn merge_files(Array[@record.AchFile]) -> Result[@record.AchFile, String]
+
 pub fn parse(String) -> Result[@record.AchFile, @record.ParseError]
 
 pub fn recompute_controls(@record.AchFile) -> @record.AchFile
 
 pub fn serialize(@record.AchFile) -> String
+
+pub fn split_by_sec(@record.AchFile) -> Array[(String, @record.AchFile)]
 
 pub fn summary_json(@record.AchFile, Array[@record.ValidationIssue]) -> String
 
@@ -19,6 +27,23 @@ pub fn to_json(@record.AchFile) -> String
 // Errors
 
 // Types and methods
+pub struct BatchBuilder {
+  header : @record.BatchHeader
+  entries : Array[@record.Entry]
+  mut next_seq : Int32
+}
+pub fn BatchBuilder::add_entry(Self, transaction_code~ : Int32, rdfi_routing9~ : String, dfi_account_number~ : String, amount~ : Int64, identification_number? : String, individual_name~ : String, discretionary_data? : String, trace_number? : String, addenda05? : Array[String]) -> Self
+pub fn BatchBuilder::add_raw_entry(Self, @record.Entry) -> Self
+pub fn BatchBuilder::build(Self) -> @record.Batch
+pub fn BatchBuilder::new(service_class_code~ : Int32, company_name~ : String, company_identification~ : String, sec_code~ : String, company_entry_description~ : String, effective_entry_date~ : String, odfi_identification~ : String, company_discretionary_data? : String, company_descriptive_date? : String, originator_status_code? : String, batch_number? : Int32) -> Self
+
+pub struct FileBuilder {
+  header : @record.FileHeader
+  batches : Array[@record.Batch]
+}
+pub fn FileBuilder::add_batch(Self, @record.Batch) -> Self
+pub fn FileBuilder::build(Self) -> @record.AchFile
+pub fn FileBuilder::new(immediate_destination~ : String, immediate_origin~ : String, file_creation_date~ : String, file_creation_time? : String, file_id_modifier? : String, immediate_destination_name? : String, immediate_origin_name? : String, reference_code? : String) -> Self
 
 // Type aliases
 
