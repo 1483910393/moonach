@@ -305,9 +305,11 @@ pub(all) enum BatchHeaderKind {
   Iat(IatBatchHeader)
 }
 pub fn BatchHeaderKind::batch_number(Self) -> Int32
+pub fn BatchHeaderKind::company_entry_description(Self) -> String
 pub fn BatchHeaderKind::company_identification(Self) -> String
 pub fn BatchHeaderKind::line_num(Self) -> Int32
 pub fn BatchHeaderKind::odfi_identification(Self) -> String
+pub fn BatchHeaderKind::originator_status_code(Self) -> String
 pub fn BatchHeaderKind::sec_code(Self) -> String
 pub fn BatchHeaderKind::service_class_code(Self) -> Int32
 pub fn BatchHeaderKind::to_line(Self) -> String

@@ -12,6 +12,16 @@ fn is_valid_yymmdd(s : String) -> Bool {
 }
 
 ///|
+fn is_valid_mmdd(s : String) -> Bool {
+  if !@spec.is_all_digits(s) || s.length() != 4 {
+    return false
+  }
+  let mm = @spec.parse_int32_digits(@spec.slice_field(s, 0, 2)).unwrap_or(0)
+  let dd = @spec.parse_int32_digits(@spec.slice_field(s, 2, 4)).unwrap_or(0)
+  mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31
+}
+
+///|
 fn is_valid_hhmm_or_blank(s : String) -> Bool {
   if @spec.trim_spaces(s).is_empty() {
     return true
@@ -297,6 +307,49 @@ fn validate_batch(
     _ => ()
   }
 
+  // OriginatorStatusCode compliance (0 = ADV operator only, 1 = DFI, 2 = Federal Gov)
+  let orig_stat = hdr.originator_status_code()
+  match parsed_sec {
+    Some(@spec.Adv) =>
+      if orig_stat != "0" {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH029",
+            h_line,
+            79,
+            "originator_status_code",
+            "ADV batch requires OriginatorStatusCode '0', got '\{orig_stat}'",
+          ),
+        )
+      }
+    Some(@spec.Dne) =>
+      if orig_stat != "2" {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH053",
+            h_line,
+            79,
+            "originator_status_code",
+            "DNE batch requires OriginatorStatusCode '2' (Federal Government), got '\{orig_stat}'",
+          ),
+        )
+      }
+    _ =>
+      if orig_stat != "1" && orig_stat != "2" {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH029",
+            h_line,
+            79,
+            "originator_status_code",
+            "non-ADV batch requires OriginatorStatusCode '1' or '2', got '\{orig_stat}'",
+          ),
+        )
+      }
+  }
+
+  let entry_desc = @spec.trim_spaces(hdr.company_entry_description())
+
   // SEC-level batch header constraints
   match parsed_sec {
     Some(@spec.Tel) =>
@@ -315,7 +368,7 @@ fn validate_batch(
     | Some(@spec.Boc)
     | Some(@spec.Pop)
     | Some(@spec.Rck)
-    | Some(@spec.Xck) =>
+    | Some(@spec.Xck) => {
       if svc != 225 {
         issues.push(
           @record.ValidationIssue::error(
@@ -327,6 +380,18 @@ fn validate_batch(
           ),
         )
       }
+      if parsed_sec == Some(@spec.Rck) && entry_desc != "REDEPCHECK" {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH041",
+            h_line,
+            54,
+            "company_entry_description",
+            "RCK batch requires CompanyEntryDescription 'REDEPCHECK', got '\{entry_desc}'",
+          ),
+        )
+      }
+    }
     Some(@spec.Cor) =>
       if svc != 220 {
         issues.push(
@@ -348,6 +413,102 @@ fn validate_batch(
             2,
             "service_class_code",
             "ADV batch must use ServiceClassCode 280, got \{svc}",
+          ),
+        )
+      }
+    Some(@spec.Ack) =>
+      if svc != 220 {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH050",
+            h_line,
+            2,
+            "service_class_code",
+            "ACK batch must use ServiceClassCode 220 (CreditsOnly), got \{svc}",
+          ),
+        )
+      }
+    Some(@spec.Atx) =>
+      if svc != 220 {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH051",
+            h_line,
+            2,
+            "service_class_code",
+            "ATX batch must use ServiceClassCode 220 (CreditsOnly), got \{svc}",
+          ),
+        )
+      }
+    Some(@spec.Cie) =>
+      if svc != 220 {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH052",
+            h_line,
+            2,
+            "service_class_code",
+            "CIE batch must use ServiceClassCode 220 (CreditsOnly), got \{svc}",
+          ),
+        )
+      }
+    Some(@spec.Dne) =>
+      if svc != 220 {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH053",
+            h_line,
+            2,
+            "service_class_code",
+            "DNE batch must use ServiceClassCode 220 (CreditsOnly), got \{svc}",
+          ),
+        )
+      }
+    Some(@spec.Enr) => {
+      if svc != 220 {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH054",
+            h_line,
+            2,
+            "service_class_code",
+            "ENR batch must use ServiceClassCode 220 (CreditsOnly), got \{svc}",
+          ),
+        )
+      }
+      if entry_desc != "AUTOENROLL" {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH054",
+            h_line,
+            54,
+            "company_entry_description",
+            "ENR batch requires CompanyEntryDescription 'AUTOENROLL', got '\{entry_desc}'",
+          ),
+        )
+      }
+    }
+    Some(@spec.Trc) =>
+      if svc != 225 {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH058",
+            h_line,
+            2,
+            "service_class_code",
+            "TRC batch must use ServiceClassCode 225 (DebitsOnly), got \{svc}",
+          ),
+        )
+      }
+    Some(@spec.Trx) =>
+      if svc != 225 {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH059",
+            h_line,
+            2,
+            "service_class_code",
+            "TRX batch must use ServiceClassCode 225 (DebitsOnly), got \{svc}",
           ),
         )
       }
@@ -391,7 +552,10 @@ fn validate_batch(
       )
     } else {
       // Service Class vs Transaction Code direction
-      if svc == 220 && !@spec.is_credit_tx(tx) {
+      // Note: ENR batches use ServiceClass 220 while permitting zero-dollar debit enrollment codes 27/37.
+      let enr_debit_enrollment = parsed_sec == Some(@spec.Enr) &&
+        (tx == 27 || tx == 37 || tx == 26 || tx == 36)
+      if svc == 220 && !@spec.is_credit_tx(tx) && !enr_debit_enrollment {
         issues.push(
           @record.ValidationIssue::error(
             "ACH031",
@@ -547,13 +711,100 @@ fn validate_entry_sec_and_addenda(
   let trace = detail.trace_number()
   let trace_tail7 = @spec.parse_int32_digits(@spec.slice_field(trace, 8, 15))
 
-  // Check Addenda98 / Addenda99 / Addenda05 intrinsic fields first
+  // Check Addenda02 / Addenda05 / Addenda98 / Addenda99 intrinsic fields first
+  let mut count_02 = 0
   let mut count_05 = 0
   let mut has_98 = false
   let mut has_99 = false
   let mut seq_05 = 0
+  let a02_rule = match sec {
+    Some(@spec.Mte) => "ACH055"
+    Some(@spec.Pos) => "ACH056"
+    Some(@spec.Shr) => "ACH057"
+    _ => "ACH049"
+  }
   for add in entry.addenda {
     match add {
+      @record.Addenda::A02(a) => {
+        count_02 += 1
+        if @spec.trim_spaces(a.terminal_id_code).is_empty() {
+          issues.push(
+            @record.ValidationIssue::error(
+              a02_rule,
+              a.line_num,
+              14,
+              "terminal_id_code",
+              "Addenda02 TerminalIdentificationCode must not be blank",
+            ),
+          )
+        }
+        if @spec.trim_spaces(a.transaction_serial).is_empty() {
+          issues.push(
+            @record.ValidationIssue::error(
+              a02_rule,
+              a.line_num,
+              20,
+              "transaction_serial",
+              "Addenda02 TransactionSerialNumber must not be blank",
+            ),
+          )
+        }
+        if !is_valid_mmdd(a.transaction_date) {
+          issues.push(
+            @record.ValidationIssue::error(
+              a02_rule,
+              a.line_num,
+              26,
+              "transaction_date",
+              "Addenda02 TransactionDate '\{a.transaction_date}' is not valid MMDD",
+            ),
+          )
+        }
+        if @spec.trim_spaces(a.terminal_location).is_empty() {
+          issues.push(
+            @record.ValidationIssue::error(
+              a02_rule,
+              a.line_num,
+              36,
+              "terminal_location",
+              "Addenda02 TerminalLocation must not be blank",
+            ),
+          )
+        }
+        if @spec.trim_spaces(a.terminal_city).is_empty() {
+          issues.push(
+            @record.ValidationIssue::error(
+              a02_rule,
+              a.line_num,
+              63,
+              "terminal_city",
+              "Addenda02 TerminalCity must not be blank",
+            ),
+          )
+        }
+        if !@spec.is_valid_us_state(a.terminal_state) {
+          issues.push(
+            @record.ValidationIssue::error(
+              a02_rule,
+              a.line_num,
+              78,
+              "terminal_state",
+              "Addenda02 TerminalState '\{a.terminal_state}' is not a valid US state/territory code",
+            ),
+          )
+        }
+        if !@spec.is_all_digits(a.trace_number) || a.trace_number.length() != 15 {
+          issues.push(
+            @record.ValidationIssue::error(
+              a02_rule,
+              a.line_num,
+              80,
+              "trace_number",
+              "Addenda02 TraceNumber must be 15 ASCII digits",
+            ),
+          )
+        }
+      }
       @record.Addenda::A05(a) => {
         count_05 += 1
         seq_05 += 1
@@ -725,7 +976,7 @@ fn validate_entry_sec_and_addenda(
           ),
         )
       }
-    Some(@spec.Ctx) =>
+    Some(@spec.Ctx) => {
       if count_05 > 9999 {
         issues.push(
           @record.ValidationIssue::error(
@@ -733,6 +984,28 @@ fn validate_entry_sec_and_addenda(
           ),
         )
       }
+      if !has_98 && !has_99 && count_05 > 0 {
+        match detail {
+          @record.EntryDetailKind::Standard(ed) => {
+            let count_str = @spec.slice_field(ed.individual_name, 0, 4)
+            match @spec.parse_int32_digits(count_str) {
+              Some(declared) if declared == count_05 => ()
+              _ =>
+                issues.push(
+                  @record.ValidationIssue::error(
+                    "ACH043",
+                    e_line,
+                    55,
+                    "number_of_addenda_records",
+                    "CTX NumberOfAddendaRecords '\{count_str}' does not match actual Addenda05 count \{count_05}",
+                  ),
+                )
+            }
+          }
+          _ => ()
+        }
+      }
+    }
     Some(@spec.Arc)
     | Some(@spec.Boc)
     | Some(@spec.Pop)
@@ -758,7 +1031,11 @@ fn validate_entry_sec_and_addenda(
                 "RCK/XCK entry amount (\{ed.amount} cents) exceeds $2,500.00 NACHA limit",
               ),
             )
-          } else if (sec == Some(@spec.Arc) || sec == Some(@spec.Boc)) &&
+          } else if (
+              sec == Some(@spec.Arc) ||
+              sec == Some(@spec.Boc) ||
+              sec == Some(@spec.Pop)
+            ) &&
             ed.amount > 2_500_000L {
             issues.push(
               @record.ValidationIssue::error(
@@ -766,7 +1043,7 @@ fn validate_entry_sec_and_addenda(
                 e_line,
                 30,
                 "amount",
-                "ARC/BOC entry amount (\{ed.amount} cents) exceeds $25,000.00 NACHA limit",
+                "ARC/BOC/POP entry amount (\{ed.amount} cents) exceeds $25,000.00 NACHA limit",
               ),
             )
           }
@@ -781,6 +1058,308 @@ fn validate_entry_sec_and_addenda(
         )
       }
     }
+    Some(@spec.Ack) => {
+      let tx = detail.transaction_code()
+      if detail.amount() != 0L {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH050",
+            e_line,
+            30,
+            "amount",
+            "ACK entry Amount must be 0, got \{detail.amount()}",
+          ),
+        )
+      }
+      if tx != 24 && tx != 34 && tx != 21 && tx != 31 {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH050",
+            e_line,
+            2,
+            "transaction_code",
+            "ACK entry requires TransactionCode 24/34 (or return 21/31), got \{tx}",
+          ),
+        )
+      }
+      if count_05 > 1 {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH050", e_line, 79, "addenda", "ACK entry permits at most 1 Addenda05 record",
+          ),
+        )
+      }
+    }
+    Some(@spec.Atx) => {
+      let tx = detail.transaction_code()
+      if detail.amount() != 0L {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH051",
+            e_line,
+            30,
+            "amount",
+            "ATX entry Amount must be 0, got \{detail.amount()}",
+          ),
+        )
+      }
+      if tx != 24 && tx != 34 && tx != 21 && tx != 31 {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH051",
+            e_line,
+            2,
+            "transaction_code",
+            "ATX entry requires TransactionCode 24/34 (or return 21/31), got \{tx}",
+          ),
+        )
+      }
+      if count_05 > 9999 {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH051", e_line, 79, "addenda", "ATX entry permits at most 9999 Addenda05 records",
+          ),
+        )
+      }
+      if !has_98 && !has_99 && count_05 > 0 {
+        match detail {
+          @record.EntryDetailKind::Standard(ed) => {
+            let count_str = @spec.slice_field(ed.individual_name, 0, 4)
+            match @spec.parse_int32_digits(count_str) {
+              Some(declared) if declared == count_05 => ()
+              _ =>
+                issues.push(
+                  @record.ValidationIssue::error(
+                    "ACH051",
+                    e_line,
+                    55,
+                    "number_of_addenda_records",
+                    "ATX NumberOfAddendaRecords '\{count_str}' does not match actual Addenda05 count \{count_05}",
+                  ),
+                )
+            }
+          }
+          _ => ()
+        }
+      }
+    }
+    Some(@spec.Cie) => {
+      let tx = detail.transaction_code()
+      if !@spec.is_credit_tx(tx) {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH052",
+            e_line,
+            2,
+            "transaction_code",
+            "CIE entry requires a credit TransactionCode, got \{tx}",
+          ),
+        )
+      }
+      if count_05 > 1 {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH052", e_line, 79, "addenda", "CIE entry permits at most 1 Addenda05 record",
+          ),
+        )
+      }
+    }
+    Some(@spec.Dne) => {
+      let tx = detail.transaction_code()
+      if detail.amount() != 0L {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH053",
+            e_line,
+            30,
+            "amount",
+            "DNE entry Amount must be 0, got \{detail.amount()}",
+          ),
+        )
+      }
+      if tx != 21 && tx != 23 && tx != 31 && tx != 33 {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH053",
+            e_line,
+            2,
+            "transaction_code",
+            "DNE entry requires TransactionCode 21/23/31/33, got \{tx}",
+          ),
+        )
+      }
+      if !has_98 && !has_99 && count_05 != 1 {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH053", e_line, 79, "addenda", "DNE entry requires exactly 1 Addenda05 record",
+          ),
+        )
+      }
+    }
+    Some(@spec.Enr) => {
+      let tx = detail.transaction_code()
+      if detail.amount() != 0L {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH054",
+            e_line,
+            30,
+            "amount",
+            "ENR entry Amount must be 0, got \{detail.amount()}",
+          ),
+        )
+      }
+      if tx != 22 &&
+        tx != 27 &&
+        tx != 32 &&
+        tx != 37 &&
+        tx != 21 &&
+        tx != 26 &&
+        tx != 31 &&
+        tx != 36 {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH054",
+            e_line,
+            2,
+            "transaction_code",
+            "ENR entry requires TransactionCode 22/27/32/37 (or return 21/26/31/36), got \{tx}",
+          ),
+        )
+      }
+      if !has_98 && !has_99 && (count_05 < 1 || count_05 > 9999) {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH054", e_line, 79, "addenda", "ENR entry requires 1 to 9999 Addenda05 records",
+          ),
+        )
+      }
+    }
+    Some(@spec.Mte) => {
+      if !has_98 && !has_99 && (count_02 != 1 || count_05 > 0) {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH055", e_line, 79, "addenda", "MTE entry requires exactly 1 Addenda02 record",
+          ),
+        )
+      }
+      match detail {
+        @record.EntryDetailKind::Standard(ed) =>
+          if @spec.trim_spaces(ed.individual_name).is_empty() {
+            issues.push(
+              @record.ValidationIssue::error(
+                "ACH055", e_line, 55, "individual_name", "MTE entry requires non-blank IndividualName",
+              ),
+            )
+          }
+        _ => ()
+      }
+    }
+    Some(@spec.Pos) => {
+      if !has_98 && !has_99 && (count_02 != 1 || count_05 > 0) {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH056", e_line, 79, "addenda", "POS entry requires exactly 1 Addenda02 record",
+          ),
+        )
+      }
+      match detail {
+        @record.EntryDetailKind::Standard(ed) =>
+          if !@spec.is_valid_card_tx_type(ed.discretionary_data) {
+            issues.push(
+              @record.ValidationIssue::error(
+                "ACH056",
+                e_line,
+                77,
+                "card_transaction_type",
+                "POS CardTransactionTypeCode '\{ed.discretionary_data}' is invalid",
+              ),
+            )
+          }
+        _ => ()
+      }
+    }
+    Some(@spec.Shr) => {
+      if !has_98 && !has_99 && (count_02 != 1 || count_05 > 0) {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH057", e_line, 79, "addenda", "SHR entry requires exactly 1 Addenda02 record",
+          ),
+        )
+      }
+      match detail {
+        @record.EntryDetailKind::Standard(ed) => {
+          if !@spec.is_valid_card_tx_type(ed.discretionary_data) {
+            issues.push(
+              @record.ValidationIssue::error(
+                "ACH057",
+                e_line,
+                77,
+                "card_transaction_type",
+                "SHR CardTransactionTypeCode '\{ed.discretionary_data}' is invalid",
+              ),
+            )
+          }
+          if @spec.trim_spaces(ed.identification_number).is_empty() {
+            issues.push(
+              @record.ValidationIssue::error(
+                "ACH057", e_line, 40, "identification_number", "SHR entry requires non-blank CardExpirationDate/DocumentReference",
+              ),
+            )
+          }
+        }
+        _ => ()
+      }
+    }
+    Some(@spec.Trc) => {
+      match detail {
+        @record.EntryDetailKind::Standard(ed) =>
+          if @spec.trim_spaces(ed.identification_number).is_empty() {
+            issues.push(
+              @record.ValidationIssue::error(
+                "ACH058", e_line, 40, "check_serial_number", "TRC entry requires non-blank Check Serial Number",
+              ),
+            )
+          }
+        _ => ()
+      }
+      if !has_98 && !has_99 && (count_05 > 0 || count_02 > 0) {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH058", e_line, 79, "addenda", "TRC entry does not permit Addenda02/Addenda05 records",
+          ),
+        )
+      }
+    }
+    Some(@spec.Trx) =>
+      if !has_98 && !has_99 {
+        if count_05 < 1 || count_05 > 9999 {
+          issues.push(
+            @record.ValidationIssue::error(
+              "ACH059", e_line, 79, "addenda", "TRX entry requires 1 to 9999 Addenda05 records",
+            ),
+          )
+        }
+        match detail {
+          @record.EntryDetailKind::Standard(ed) => {
+            let count_str = @spec.slice_field(ed.individual_name, 0, 4)
+            match @spec.parse_int32_digits(count_str) {
+              Some(declared) if declared == count_05 => ()
+              _ =>
+                issues.push(
+                  @record.ValidationIssue::error(
+                    "ACH059",
+                    e_line,
+                    55,
+                    "number_of_addenda_records",
+                    "TRX NumberOfAddendaRecords '\{count_str}' does not match actual Addenda05 count \{count_05}",
+                  ),
+                )
+            }
+          }
+          _ => ()
+        }
+      }
     Some(@spec.Cor) => {
       if detail.amount() != 0L {
         issues.push(

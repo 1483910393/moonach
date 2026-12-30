@@ -75,3 +75,30 @@ test "NACHA service classes, transaction codes, return codes, and NOC codes" {
   assert_true(@spec.lookup_noc_code("C61") is Some(_))
   assert_eq(@spec.lookup_noc_code("C99"), None)
 }
+
+///|
+test "US state, ISO 3166-1 country, ISO 4217 currency, and IAT tx type code tables" {
+  assert_eq(@spec.is_valid_us_state("CA"), true)
+  assert_eq(@spec.is_valid_us_state("NY"), true)
+  assert_eq(@spec.is_valid_us_state("DC"), true)
+  assert_eq(@spec.is_valid_us_state("PR"), true)
+  assert_eq(@spec.is_valid_us_state("ZZ"), false)
+
+  assert_eq(@spec.is_valid_iso3166_country("US"), true)
+  assert_eq(@spec.is_valid_iso3166_country("GB"), true)
+  assert_eq(@spec.is_valid_iso3166_country("CN"), true)
+  assert_eq(@spec.is_valid_iso3166_country("DE"), true)
+  assert_eq(@spec.is_valid_iso3166_country("ZZ"), false)
+
+  assert_eq(@spec.is_valid_iso4217_currency("USD"), true)
+  assert_eq(@spec.is_valid_iso4217_currency("EUR"), true)
+  assert_eq(@spec.is_valid_iso4217_currency("GBP"), true)
+  assert_eq(@spec.is_valid_iso4217_currency("CNY"), true)
+  assert_eq(@spec.is_valid_iso4217_currency("XXX"), true)
+  assert_eq(@spec.is_valid_iso4217_currency("ZZZ"), false)
+
+  assert_eq(@spec.is_valid_iat_tx_type("ANN"), true)
+  assert_eq(@spec.is_valid_iat_tx_type("SAL"), true)
+  assert_eq(@spec.is_valid_iat_tx_type("WEB"), true)
+  assert_eq(@spec.is_valid_iat_tx_type("ZZZ"), false)
+}

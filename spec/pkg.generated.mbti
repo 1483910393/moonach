@@ -30,6 +30,16 @@ pub fn is_return_or_noc_tx(Int32) -> Bool
 
 pub fn is_valid_aba_routing(String) -> Bool
 
+pub fn is_valid_card_tx_type(String) -> Bool
+
+pub fn is_valid_iat_tx_type(String) -> Bool
+
+pub fn is_valid_iso3166_country(String) -> Bool
+
+pub fn is_valid_iso4217_currency(String) -> Bool
+
+pub fn is_valid_us_state(String) -> Bool
+
 pub fn is_zero_dollar_tx(Int32) -> Bool
 
 pub fn lookup_noc_code(String) -> CodeDescription?

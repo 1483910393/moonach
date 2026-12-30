@@ -112,6 +112,26 @@ pub fn BatchHeaderKind::company_identification(
 }
 
 ///|
+pub fn BatchHeaderKind::originator_status_code(
+  self : BatchHeaderKind,
+) -> String {
+  match self {
+    Standard(h) => h.originator_status_code
+    Iat(h) => h.originator_status_code
+  }
+}
+
+///|
+pub fn BatchHeaderKind::company_entry_description(
+  self : BatchHeaderKind,
+) -> String {
+  match self {
+    Standard(h) => h.company_entry_description
+    Iat(h) => h.company_entry_description
+  }
+}
+
+///|
 pub fn BatchHeaderKind::line_num(self : BatchHeaderKind) -> Int32 {
   match self {
     Standard(h) => h.line_num
