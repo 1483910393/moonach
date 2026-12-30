@@ -130,9 +130,9 @@ fn cmd_merge(paths : ArrayView[String]) -> Int32 raise {
 ///|
 fn cmd_corpus_check(valid_dir : String, invalid_dir : String) -> Int32 raise {
   let valid_entries = @fs.read_dir(valid_dir).to_owned()
-  valid_entries.sort()
+  valid_entries.sort_by(fn(a, b) { a.lexical_compare(b) })
   let invalid_entries = @fs.read_dir(invalid_dir).to_owned()
-  invalid_entries.sort()
+  invalid_entries.sort_by(fn(a, b) { a.lexical_compare(b) })
 
   let mut valid_passed = 0
   let mut invalid_rejected = 0
@@ -229,7 +229,7 @@ fn cmd_corpus_check(valid_dir : String, invalid_dir : String) -> Int32 raise {
 ///|
 fn cmd_corpus_fingerprint(valid_dir : String) -> Int32 raise {
   let valid_entries = @fs.read_dir(valid_dir).to_owned()
-  valid_entries.sort()
+  valid_entries.sort_by(fn(a, b) { a.lexical_compare(b) })
   for name in valid_entries {
     if !name.has_suffix(".ach") {
       continue
