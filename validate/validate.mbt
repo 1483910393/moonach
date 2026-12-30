@@ -22,6 +22,41 @@ fn is_valid_mmdd(s : String) -> Bool {
 }
 
 ///|
+fn is_valid_julian_day(s : String) -> Bool {
+  if !@spec.is_all_digits(s) || s.length() != 3 {
+    return false
+  }
+  let day = @spec.parse_int32_digits(s).unwrap_or(0)
+  day >= 1 && day <= 366
+}
+
+///|
+fn has_iat_delimiters(s : String) -> Bool {
+  let trimmed = @spec.trim_spaces(s)
+  if trimmed.is_empty() {
+    return false
+  }
+  let chars = trimmed.to_array()
+  let mut has_star = false
+  for ch in chars {
+    if ch == '*' {
+      has_star = true
+    }
+  }
+  has_star && chars[chars.length() - 1] == '\\'
+}
+
+///|
+fn is_valid_iat_id_qualifier(s : String) -> Bool {
+  s == "01" || s == "02" || s == "03"
+}
+
+///|
+fn is_valid_ofac_indicator(s : String) -> Bool {
+  s == " " || s == "0" || s == "1"
+}
+
+///|
 fn is_valid_hhmm_or_blank(s : String) -> Bool {
   if @spec.trim_spaces(s).is_empty() {
     return true
@@ -292,6 +327,7 @@ fn validate_batch(
       }
     (@record.BatchHeaderKind::Iat(ih), _) => {
       let fxi = ih.foreign_exchange_indicator
+      let fxri = ih.foreign_exchange_ref_indicator
       if fxi != "FV" && fxi != "VF" && fxi != "FF" {
         issues.push(
           @record.ValidationIssue::error(
@@ -300,6 +336,61 @@ fn validate_batch(
             21,
             "foreign_exchange_indicator",
             "IAT ForeignExchangeIndicator must be 'FV', 'VF', or 'FF', got '\{fxi}'",
+          ),
+        )
+      } else if fxi == "FF" {
+        if fxri != " " && fxri != "3" {
+          issues.push(
+            @record.ValidationIssue::error(
+              "ACH045",
+              h_line,
+              23,
+              "foreign_exchange_ref_indicator",
+              "IAT ForeignExchangeRefIndicator must be ' ' or '3' when ForeignExchangeIndicator is 'FF', got '\{fxri}'",
+            ),
+          )
+        }
+      } else if fxri != "1" && fxri != "2" && fxri != "3" {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH045",
+            h_line,
+            23,
+            "foreign_exchange_ref_indicator",
+            "IAT ForeignExchangeRefIndicator must be '1', '2', or '3' for FV/VF, got '\{fxri}'",
+          ),
+        )
+      }
+      if !@spec.is_valid_iso3166_country(ih.iso_destination_country) {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH045",
+            h_line,
+            39,
+            "iso_destination_country",
+            "IAT ISODestinationCountry '\{ih.iso_destination_country}' is not a valid ISO 3166-1 alpha-2 country code",
+          ),
+        )
+      }
+      if !@spec.is_valid_iso4217_currency(ih.iso_originating_currency) {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH045",
+            h_line,
+            64,
+            "iso_originating_currency",
+            "IAT ISOOriginatingCurrency '\{ih.iso_originating_currency}' is not a valid ISO 4217 currency code",
+          ),
+        )
+      }
+      if !@spec.is_valid_iso4217_currency(ih.iso_destination_currency) {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH045",
+            h_line,
+            67,
+            "iso_destination_currency",
+            "IAT ISODestinationCurrency '\{ih.iso_destination_currency}' is not a valid ISO 4217 currency code",
           ),
         )
       }
@@ -880,6 +971,36 @@ fn validate_entry_sec_and_addenda(
             ),
           )
         }
+        match a.parse_refused_cor() {
+          Some(rc) => {
+            match @spec.lookup_noc_code(rc.original_change_code) {
+              Some(info) if info.category == "noc" => ()
+              _ =>
+                issues.push(
+                  @record.ValidationIssue::error(
+                    "ACH048",
+                    a.line_num,
+                    65,
+                    "original_change_code",
+                    "Refused COR (\{rc.refused_change_code}) requires valid original NOC code (C01-C13) at positions 65-67, got '\{rc.original_change_code}'",
+                  ),
+                )
+            }
+            if !@spec.is_all_digits(rc.cor_trace_sequence_number) ||
+              rc.cor_trace_sequence_number.length() != 7 {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH048",
+                  a.line_num,
+                  68,
+                  "cor_trace_sequence_number",
+                  "Refused COR (\{rc.refused_change_code}) requires 7-digit COR Trace Sequence Number at positions 68-74",
+                ),
+              )
+            }
+          }
+          None => ()
+        }
       }
       @record.Addenda::A99(a) => {
         has_99 = true
@@ -916,6 +1037,143 @@ fn validate_entry_sec_and_addenda(
               "Addenda99 OriginalDFI must be 8 ASCII digits",
             ),
           )
+        }
+        match a.parse_dishonored() {
+          Some(dr) => {
+            if !is_valid_julian_day(dr.original_settlement_date) {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH047",
+                  a.line_num,
+                  36,
+                  "original_settlement_date",
+                  "Dishonored Return (\{dr.return_code}) OriginalSettlementDate '\{dr.original_settlement_date}' must be Julian day 001-366",
+                ),
+              )
+            }
+            if !@spec.is_all_digits(dr.return_trace_number) ||
+              dr.return_trace_number.length() != 15 {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH047",
+                  a.line_num,
+                  39,
+                  "return_trace_number",
+                  "Dishonored Return (\{dr.return_code}) ReturnTraceNumber must be 15 ASCII digits",
+                ),
+              )
+            }
+            if !is_valid_julian_day(dr.return_settlement_date) {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH047",
+                  a.line_num,
+                  54,
+                  "return_settlement_date",
+                  "Dishonored Return (\{dr.return_code}) ReturnSettlementDate '\{dr.return_settlement_date}' must be Julian day 001-366",
+                ),
+              )
+            }
+            if @spec.lookup_return_code("R" + dr.return_reason_code) is None {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH047",
+                  a.line_num,
+                  57,
+                  "return_reason_code",
+                  "Dishonored Return (\{dr.return_code}) ReturnReasonCode '\{dr.return_reason_code}' is invalid",
+                ),
+              )
+            }
+          }
+          None => ()
+        }
+        match a.parse_contested() {
+          Some(cr) => {
+            if !is_valid_julian_day(cr.original_settlement_date) {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH047",
+                  a.line_num,
+                  36,
+                  "original_settlement_date",
+                  "Contested Return (\{cr.return_code}) OriginalSettlementDate '\{cr.original_settlement_date}' must be Julian day 001-366",
+                ),
+              )
+            }
+            if !@spec.is_all_digits(cr.return_trace_number) ||
+              cr.return_trace_number.length() != 15 {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH047",
+                  a.line_num,
+                  39,
+                  "return_trace_number",
+                  "Contested Return (\{cr.return_code}) ReturnTraceNumber must be 15 ASCII digits",
+                ),
+              )
+            }
+            if !is_valid_julian_day(cr.return_settlement_date) {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH047",
+                  a.line_num,
+                  54,
+                  "return_settlement_date",
+                  "Contested Return (\{cr.return_code}) ReturnSettlementDate '\{cr.return_settlement_date}' must be Julian day 001-366",
+                ),
+              )
+            }
+            if @spec.lookup_return_code("R" + cr.return_reason_code) is None {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH047",
+                  a.line_num,
+                  57,
+                  "return_reason_code",
+                  "Contested Return (\{cr.return_code}) ReturnReasonCode '\{cr.return_reason_code}' is invalid",
+                ),
+              )
+            }
+            if !@spec.is_all_digits(cr.dishonored_return_trace) ||
+              cr.dishonored_return_trace.length() != 15 {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH047",
+                  a.line_num,
+                  59,
+                  "dishonored_return_trace",
+                  "Contested Return (\{cr.return_code}) DishonoredReturnTrace must be 15 ASCII digits",
+                ),
+              )
+            }
+            if !is_valid_julian_day(cr.dishonored_return_settlement_date) {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH047",
+                  a.line_num,
+                  74,
+                  "dishonored_return_settlement_date",
+                  "Contested Return (\{cr.return_code}) DishonoredReturnSettlementDate '\{cr.dishonored_return_settlement_date}' must be Julian day 001-366",
+                ),
+              )
+            }
+            match
+              @spec.lookup_return_code("R" + cr.dishonored_return_reason_code) {
+              Some(info) if info.category == "dishonored_return" => ()
+              _ =>
+                issues.push(
+                  @record.ValidationIssue::error(
+                    "ACH047",
+                    a.line_num,
+                    77,
+                    "dishonored_return_reason_code",
+                    "Contested Return (\{cr.return_code}) DishonoredReturnReasonCode '\{cr.dishonored_return_reason_code}' must be a valid dishonored code (61-70)",
+                  ),
+                )
+            }
+          }
+          None => ()
         }
       }
       _ => ()
@@ -1393,7 +1651,7 @@ fn validate_entry_sec_and_addenda(
     }
     Some(@spec.Iat) => {
       match detail {
-        @record.EntryDetailKind::Iat(ie) =>
+        @record.EntryDetailKind::Iat(ie) => {
           if ie.addenda_records_count != entry.addenda.length() {
             issues.push(
               @record.ValidationIssue::error(
@@ -1405,28 +1663,481 @@ fn validate_entry_sec_and_addenda(
               ),
             )
           }
+          if !is_valid_ofac_indicator(ie.ofac_screening_indicator) {
+            issues.push(
+              @record.ValidationIssue::error(
+                "ACH045",
+                e_line,
+                77,
+                "ofac_screening_indicator",
+                "IAT OFACScreeningIndicator must be ' ', '0', or '1', got '\{ie.ofac_screening_indicator}'",
+              ),
+            )
+          }
+          if !is_valid_ofac_indicator(ie.secondary_ofac_indicator) {
+            issues.push(
+              @record.ValidationIssue::error(
+                "ACH045",
+                e_line,
+                78,
+                "secondary_ofac_indicator",
+                "IAT SecondaryOFACIndicator must be ' ', '0', or '1', got '\{ie.secondary_ofac_indicator}'",
+              ),
+            )
+          }
+        }
         _ => ()
       }
-      let mut has10 = false
-      let mut has11 = false
-      let mut has12 = false
-      let mut has13 = false
-      let mut has14 = false
-      let mut has15 = false
-      let mut has16 = false
+      let mut count10 = 0
+      let mut count11 = 0
+      let mut count12 = 0
+      let mut count13 = 0
+      let mut count14 = 0
+      let mut count15 = 0
+      let mut count16 = 0
       let mut count17 = 0
       let mut count18 = 0
+      let mut last_stage = 0
       for add in entry.addenda {
+        let stage = match add {
+          @record.Addenda::A10(_) => 10
+          @record.Addenda::A11(_) => 11
+          @record.Addenda::A12(_) => 12
+          @record.Addenda::A13(_) => 13
+          @record.Addenda::A14(_) => 14
+          @record.Addenda::A15(_) => 15
+          @record.Addenda::A16(_) => 16
+          @record.Addenda::A17(_) => 17
+          @record.Addenda::A18(_) => 18
+          @record.Addenda::A98(_) | @record.Addenda::A99(_) => 99
+          _ => 0
+        }
+        if stage >= 10 && stage <= 18 && stage < last_stage {
+          issues.push(
+            @record.ValidationIssue::error(
+              "ACH045",
+              add.line_num(),
+              2,
+              "addenda_order",
+              "IAT Addenda\{add.type_code()} appeared out of ascending order after Addenda\{last_stage}",
+            ),
+          )
+        }
+        if stage >= 10 && stage <= 18 {
+          last_stage = stage
+        }
         match add {
-          @record.Addenda::A10(_) => has10 = true
-          @record.Addenda::A11(_) => has11 = true
-          @record.Addenda::A12(_) => has12 = true
-          @record.Addenda::A13(_) => has13 = true
-          @record.Addenda::A14(_) => has14 = true
-          @record.Addenda::A15(_) => has15 = true
-          @record.Addenda::A16(_) => has16 = true
-          @record.Addenda::A17(_) => count17 += 1
-          @record.Addenda::A18(_) => count18 += 1
+          @record.Addenda::A10(a) => {
+            count10 += 1
+            if !@spec.is_valid_iat_tx_type(a.transaction_type_code) {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH045",
+                  a.line_num,
+                  4,
+                  "transaction_type_code",
+                  "IAT Addenda10 TransactionTypeCode '\{a.transaction_type_code}' is invalid",
+                ),
+              )
+            }
+            if @spec.trim_spaces(a.receiving_name).is_empty() {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH045",
+                  a.line_num,
+                  47,
+                  "receiving_name",
+                  "IAT Addenda10 ReceivingName must not be blank",
+                ),
+              )
+            }
+            match trace_tail7 {
+              Some(t) if a.entry_detail_sequence != t =>
+                issues.push(
+                  @record.ValidationIssue::error(
+                    "ACH045",
+                    a.line_num,
+                    88,
+                    "entry_detail_sequence",
+                    "IAT Addenda10 EntryDetailSequence \{a.entry_detail_sequence} does not match TraceNumber suffix \{t}",
+                  ),
+                )
+              _ => ()
+            }
+          }
+          @record.Addenda::A11(a) => {
+            count11 += 1
+            if @spec.trim_spaces(a.originator_name).is_empty() {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH045",
+                  a.line_num,
+                  4,
+                  "originator_name",
+                  "IAT Addenda11 OriginatorName must not be blank",
+                ),
+              )
+            }
+            if @spec.trim_spaces(a.originator_street_address).is_empty() {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH045",
+                  a.line_num,
+                  39,
+                  "originator_street_address",
+                  "IAT Addenda11 OriginatorStreetAddress must not be blank",
+                ),
+              )
+            }
+            match trace_tail7 {
+              Some(t) if a.entry_detail_sequence != t =>
+                issues.push(
+                  @record.ValidationIssue::error(
+                    "ACH045",
+                    a.line_num,
+                    88,
+                    "entry_detail_sequence",
+                    "IAT Addenda11 EntryDetailSequence \{a.entry_detail_sequence} does not match TraceNumber suffix \{t}",
+                  ),
+                )
+              _ => ()
+            }
+          }
+          @record.Addenda::A12(a) => {
+            count12 += 1
+            if !has_iat_delimiters(a.originator_city_state) {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH045",
+                  a.line_num,
+                  4,
+                  "originator_city_state",
+                  "IAT Addenda12 OriginatorCityState must use '*' separator and trailing '\\' delimiter",
+                ),
+              )
+            }
+            if !has_iat_delimiters(a.originator_country_postal) {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH045",
+                  a.line_num,
+                  39,
+                  "originator_country_postal",
+                  "IAT Addenda12 OriginatorCountryPostal must use '*' separator and trailing '\\' delimiter",
+                ),
+              )
+            }
+            match trace_tail7 {
+              Some(t) if a.entry_detail_sequence != t =>
+                issues.push(
+                  @record.ValidationIssue::error(
+                    "ACH045",
+                    a.line_num,
+                    88,
+                    "entry_detail_sequence",
+                    "IAT Addenda12 EntryDetailSequence \{a.entry_detail_sequence} does not match TraceNumber suffix \{t}",
+                  ),
+                )
+              _ => ()
+            }
+          }
+          @record.Addenda::A13(a) => {
+            count13 += 1
+            if @spec.trim_spaces(a.odfi_name).is_empty() {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH045",
+                  a.line_num,
+                  4,
+                  "odfi_name",
+                  "IAT Addenda13 ODFIName must not be blank",
+                ),
+              )
+            }
+            if !is_valid_iat_id_qualifier(a.odfi_id_qualifier) {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH045",
+                  a.line_num,
+                  39,
+                  "odfi_id_qualifier",
+                  "IAT Addenda13 ODFIIDQualifier must be '01', '02', or '03', got '\{a.odfi_id_qualifier}'",
+                ),
+              )
+            }
+            if @spec.trim_spaces(a.odfi_identification).is_empty() {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH045",
+                  a.line_num,
+                  41,
+                  "odfi_identification",
+                  "IAT Addenda13 ODFIIdentification must not be blank",
+                ),
+              )
+            }
+            let bc = @spec.trim_spaces(a.odfi_branch_country)
+            if !@spec.is_valid_iso3166_country(bc) {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH045",
+                  a.line_num,
+                  75,
+                  "odfi_branch_country",
+                  "IAT Addenda13 ODFIBranchCountry '\{bc}' is not a valid ISO 3166-1 alpha-2 country code",
+                ),
+              )
+            }
+            match trace_tail7 {
+              Some(t) if a.entry_detail_sequence != t =>
+                issues.push(
+                  @record.ValidationIssue::error(
+                    "ACH045",
+                    a.line_num,
+                    88,
+                    "entry_detail_sequence",
+                    "IAT Addenda13 EntryDetailSequence \{a.entry_detail_sequence} does not match TraceNumber suffix \{t}",
+                  ),
+                )
+              _ => ()
+            }
+          }
+          @record.Addenda::A14(a) => {
+            count14 += 1
+            if @spec.trim_spaces(a.rdfi_name).is_empty() {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH045",
+                  a.line_num,
+                  4,
+                  "rdfi_name",
+                  "IAT Addenda14 RDFIName must not be blank",
+                ),
+              )
+            }
+            if !is_valid_iat_id_qualifier(a.rdfi_id_qualifier) {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH045",
+                  a.line_num,
+                  39,
+                  "rdfi_id_qualifier",
+                  "IAT Addenda14 RDFIIDQualifier must be '01', '02', or '03', got '\{a.rdfi_id_qualifier}'",
+                ),
+              )
+            }
+            if @spec.trim_spaces(a.rdfi_identification).is_empty() {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH045",
+                  a.line_num,
+                  41,
+                  "rdfi_identification",
+                  "IAT Addenda14 RDFIIdentification must not be blank",
+                ),
+              )
+            }
+            let bc = @spec.trim_spaces(a.rdfi_branch_country)
+            if !@spec.is_valid_iso3166_country(bc) {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH045",
+                  a.line_num,
+                  75,
+                  "rdfi_branch_country",
+                  "IAT Addenda14 RDFIBranchCountry '\{bc}' is not a valid ISO 3166-1 alpha-2 country code",
+                ),
+              )
+            }
+            match trace_tail7 {
+              Some(t) if a.entry_detail_sequence != t =>
+                issues.push(
+                  @record.ValidationIssue::error(
+                    "ACH045",
+                    a.line_num,
+                    88,
+                    "entry_detail_sequence",
+                    "IAT Addenda14 EntryDetailSequence \{a.entry_detail_sequence} does not match TraceNumber suffix \{t}",
+                  ),
+                )
+              _ => ()
+            }
+          }
+          @record.Addenda::A15(a) => {
+            count15 += 1
+            if @spec.trim_spaces(a.receiver_street_address).is_empty() {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH045",
+                  a.line_num,
+                  19,
+                  "receiver_street_address",
+                  "IAT Addenda15 ReceiverStreetAddress must not be blank",
+                ),
+              )
+            }
+            match trace_tail7 {
+              Some(t) if a.entry_detail_sequence != t =>
+                issues.push(
+                  @record.ValidationIssue::error(
+                    "ACH045",
+                    a.line_num,
+                    88,
+                    "entry_detail_sequence",
+                    "IAT Addenda15 EntryDetailSequence \{a.entry_detail_sequence} does not match TraceNumber suffix \{t}",
+                  ),
+                )
+              _ => ()
+            }
+          }
+          @record.Addenda::A16(a) => {
+            count16 += 1
+            if !has_iat_delimiters(a.receiver_city_state) {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH045",
+                  a.line_num,
+                  4,
+                  "receiver_city_state",
+                  "IAT Addenda16 ReceiverCityState must use '*' separator and trailing '\\' delimiter",
+                ),
+              )
+            }
+            if !has_iat_delimiters(a.receiver_country_postal) {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH045",
+                  a.line_num,
+                  39,
+                  "receiver_country_postal",
+                  "IAT Addenda16 ReceiverCountryPostal must use '*' separator and trailing '\\' delimiter",
+                ),
+              )
+            }
+            match trace_tail7 {
+              Some(t) if a.entry_detail_sequence != t =>
+                issues.push(
+                  @record.ValidationIssue::error(
+                    "ACH045",
+                    a.line_num,
+                    88,
+                    "entry_detail_sequence",
+                    "IAT Addenda16 EntryDetailSequence \{a.entry_detail_sequence} does not match TraceNumber suffix \{t}",
+                  ),
+                )
+              _ => ()
+            }
+          }
+          @record.Addenda::A17(a) => {
+            count17 += 1
+            if a.sequence_number != count17 {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH045",
+                  a.line_num,
+                  84,
+                  "sequence_number",
+                  "IAT Addenda17 SequenceNumber is \{a.sequence_number}, expected \{count17}",
+                ),
+              )
+            }
+            if @spec.trim_spaces(a.payment_related_info).is_empty() {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH045",
+                  a.line_num,
+                  4,
+                  "payment_related_info",
+                  "IAT Addenda17 PaymentRelatedInfo must not be blank",
+                ),
+              )
+            }
+            match trace_tail7 {
+              Some(t) if a.entry_detail_sequence != t =>
+                issues.push(
+                  @record.ValidationIssue::error(
+                    "ACH045",
+                    a.line_num,
+                    88,
+                    "entry_detail_sequence",
+                    "IAT Addenda17 EntryDetailSequence \{a.entry_detail_sequence} does not match TraceNumber suffix \{t}",
+                  ),
+                )
+              _ => ()
+            }
+          }
+          @record.Addenda::A18(a) => {
+            count18 += 1
+            if a.sequence_number != count18 {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH045",
+                  a.line_num,
+                  84,
+                  "sequence_number",
+                  "IAT Addenda18 SequenceNumber is \{a.sequence_number}, expected \{count18}",
+                ),
+              )
+            }
+            if @spec.trim_spaces(a.foreign_correspondent_name).is_empty() {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH045",
+                  a.line_num,
+                  4,
+                  "foreign_correspondent_name",
+                  "IAT Addenda18 ForeignCorrespondentName must not be blank",
+                ),
+              )
+            }
+            if !is_valid_iat_id_qualifier(a.id_qualifier) {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH045",
+                  a.line_num,
+                  39,
+                  "id_qualifier",
+                  "IAT Addenda18 IDQualifier must be '01', '02', or '03', got '\{a.id_qualifier}'",
+                ),
+              )
+            }
+            if @spec.trim_spaces(a.id_number).is_empty() {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH045",
+                  a.line_num,
+                  41,
+                  "id_number",
+                  "IAT Addenda18 IDNumber must not be blank",
+                ),
+              )
+            }
+            let bc = @spec.trim_spaces(a.branch_country)
+            if !@spec.is_valid_iso3166_country(bc) {
+              issues.push(
+                @record.ValidationIssue::error(
+                  "ACH045",
+                  a.line_num,
+                  75,
+                  "branch_country",
+                  "IAT Addenda18 BranchCountry '\{bc}' is not a valid ISO 3166-1 alpha-2 country code",
+                ),
+              )
+            }
+            match trace_tail7 {
+              Some(t) if a.entry_detail_sequence != t =>
+                issues.push(
+                  @record.ValidationIssue::error(
+                    "ACH045",
+                    a.line_num,
+                    88,
+                    "entry_detail_sequence",
+                    "IAT Addenda18 EntryDetailSequence \{a.entry_detail_sequence} does not match TraceNumber suffix \{t}",
+                  ),
+                )
+              _ => ()
+            }
+          }
           @record.Addenda::A98(_) | @record.Addenda::A99(_) => ()
           _ =>
             issues.push(
@@ -1440,10 +2151,16 @@ fn validate_entry_sec_and_addenda(
             )
         }
       }
-      if !(has10 && has11 && has12 && has13 && has14 && has15 && has16) {
+      if count10 != 1 ||
+        count11 != 1 ||
+        count12 != 1 ||
+        count13 != 1 ||
+        count14 != 1 ||
+        count15 != 1 ||
+        count16 != 1 {
         issues.push(
           @record.ValidationIssue::error(
-            "ACH045", e_line, 79, "addenda", "IAT entry requires all 7 mandatory Addenda records (10, 11, 12, 13, 14, 15, 16)",
+            "ACH045", e_line, 79, "addenda", "IAT entry requires exactly one each of mandatory Addenda records (10, 11, 12, 13, 14, 15, 16)",
           ),
         )
       }
@@ -1462,7 +2179,7 @@ fn validate_entry_sec_and_addenda(
         )
       }
     }
-    Some(@spec.Adv) =>
+    Some(@spec.Adv) => {
       if !entry.addenda.is_empty() {
         issues.push(
           @record.ValidationIssue::error(
@@ -1470,6 +2187,62 @@ fn validate_entry_sec_and_addenda(
           ),
         )
       }
+      match detail {
+        @record.EntryDetailKind::Adv(ae) => {
+          if !@spec.is_valid_aba_routing(ae.advice_routing_number) {
+            issues.push(
+              @record.ValidationIssue::error(
+                "ACH046",
+                e_line,
+                40,
+                "advice_routing_number",
+                "ADV AdviceRoutingNumber '\{ae.advice_routing_number}' failed 9-digit ABA routing checksum",
+              ),
+            )
+          }
+          if !@spec.is_all_digits(ae.ach_operator_routing) ||
+            ae.ach_operator_routing.length() != 8 {
+            issues.push(
+              @record.ValidationIssue::error(
+                "ACH046",
+                e_line,
+                80,
+                "ach_operator_routing",
+                "ADV ACHOperatorRoutingNumber '\{ae.ach_operator_routing}' must be 8 ASCII digits",
+              ),
+            )
+          }
+          if !is_valid_julian_day(ae.julian_day) {
+            issues.push(
+              @record.ValidationIssue::error(
+                "ACH046",
+                e_line,
+                88,
+                "julian_day",
+                "ADV JulianDay '\{ae.julian_day}' must be 001-366",
+              ),
+            )
+          }
+          let seq_val = @spec.parse_int32_digits(ae.sequence_number).unwrap_or(
+            0,
+          )
+          if !@spec.is_all_digits(ae.sequence_number) ||
+            ae.sequence_number.length() != 4 ||
+            seq_val < 1 {
+            issues.push(
+              @record.ValidationIssue::error(
+                "ACH046",
+                e_line,
+                91,
+                "sequence_number",
+                "ADV SequenceNumber '\{ae.sequence_number}' must be 0001-9999",
+              ),
+            )
+          }
+        }
+        _ => ()
+      }
+    }
     _ => ()
   }
 }

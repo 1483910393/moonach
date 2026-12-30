@@ -160,6 +160,97 @@ pub(all) struct Addenda99 {
 }
 
 ///|
+/// Structured subfields decoded from a Dishonored Return Addenda99 record (R61-R70).
+#derive(Debug, Eq)
+pub(all) struct DishonoredReturnInfo {
+  return_code : String
+  original_settlement_date : String // 3-digit Julian day
+  return_trace_number : String // 15 digits
+  return_settlement_date : String // 3-digit Julian day
+  return_reason_code : String // 2 digits (numeric suffix of original return code)
+  addenda_info : String // 21 chars
+}
+
+///|
+/// Structured subfields decoded from a Contested Dishonored Return Addenda99 record (R71-R77).
+#derive(Debug, Eq)
+pub(all) struct ContestedReturnInfo {
+  return_code : String
+  original_settlement_date : String // 3-digit Julian day
+  return_trace_number : String // 15 digits
+  return_settlement_date : String // 3-digit Julian day
+  return_reason_code : String // 2 digits
+  dishonored_return_trace : String // 15 digits
+  dishonored_return_settlement_date : String // 3-digit Julian day
+  dishonored_return_reason_code : String // 2 digits
+}
+
+///|
+/// Structured subfields decoded from a Refused Notification of Change Addenda98 record (C61-C69).
+#derive(Debug, Eq)
+pub(all) struct RefusedCorInfo {
+  refused_change_code : String // C61-C69
+  original_change_code : String // C01-C13 (positions 65-67)
+  cor_trace_sequence_number : String // 7 digits (positions 68-74)
+  corrected_data : String // 29 chars (positions 36-64)
+}
+
+///|
+/// Decode Dishonored Return structured fields when ReturnCode is R61-R70.
+pub fn Addenda99::parse_dishonored(self : Addenda99) -> DishonoredReturnInfo? {
+  match @spec.lookup_return_code(self.return_code) {
+    Some(info) if info.category == "dishonored_return" => {
+      let body = self.addenda_information
+      Some({
+        return_code: self.return_code,
+        original_settlement_date: @spec.slice_field(body, 0, 3),
+        return_trace_number: @spec.slice_field(body, 3, 18),
+        return_settlement_date: @spec.slice_field(body, 18, 21),
+        return_reason_code: @spec.slice_field(body, 21, 23),
+        addenda_info: @spec.slice_field(body, 23, 44),
+      })
+    }
+    _ => None
+  }
+}
+
+///|
+/// Decode Contested Dishonored Return structured fields when ReturnCode is R71-R77.
+pub fn Addenda99::parse_contested(self : Addenda99) -> ContestedReturnInfo? {
+  match @spec.lookup_return_code(self.return_code) {
+    Some(info) if info.category == "contested_return" => {
+      let body = self.addenda_information
+      Some({
+        return_code: self.return_code,
+        original_settlement_date: @spec.slice_field(body, 0, 3),
+        return_trace_number: @spec.slice_field(body, 3, 18),
+        return_settlement_date: @spec.slice_field(body, 18, 21),
+        return_reason_code: @spec.slice_field(body, 21, 23),
+        dishonored_return_trace: @spec.slice_field(body, 23, 38),
+        dishonored_return_settlement_date: @spec.slice_field(body, 38, 41),
+        dishonored_return_reason_code: @spec.slice_field(body, 41, 43),
+      })
+    }
+    _ => None
+  }
+}
+
+///|
+/// Decode Refused COR structured fields when ChangeCode is C61-C69.
+pub fn Addenda98::parse_refused_cor(self : Addenda98) -> RefusedCorInfo? {
+  match @spec.lookup_noc_code(self.change_code) {
+    Some(info) if info.category == "refused_cor" =>
+      Some({
+        refused_change_code: self.change_code,
+        original_change_code: @spec.slice_field(self.reserved2, 0, 3),
+        cor_trace_sequence_number: @spec.slice_field(self.reserved2, 3, 10),
+        corrected_data: self.corrected_data,
+      })
+    _ => None
+  }
+}
+
+///|
 /// Unified Record Type 7 Addenda ADT covering all NACHA Addenda types (02, 05, 10-18, 98, 99).
 #derive(Debug, Eq)
 pub(all) enum Addenda {

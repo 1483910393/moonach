@@ -253,3 +253,142 @@ test "validator covers ATX, CIE, MTE, SHR, TRC, TRX, CTX addenda count, and Orig
     has_code(@validate.validate(@codec.parse(bad_mte).unwrap()), "ACH055"),
   )
 }
+
+///|
+test "validator enforces full IAT 10-18 semantics, ISO codes, delimiters, and ordering" {
+  let pad = @spec.padding_line()
+  let valid_iat = [
+      "101 021000021 0110000152612221430A094101JPMORGAN CHASE         FEDERAL RESERVE        REF00001",
+      "5220                FF 000000000000000GB1234567890IATPAYROLL   USDGBP261223   1011000010000001",
+      "6220210000210009             0000050000GB29NWBK60161331926819               1 1011000010000001",
+      "710SAL000000000000050000FOREIGN-TRACE-0001    JANE DOE                                 0000001",
+      "711ACME ORIGINATOR                    100 MAIN STREET                                  0000001",
+      "712NEW YORK*NY\\                       US*10001\\                                        0000001",
+      "713CHASE BANK USA                     01021000021                         US           0000001",
+      "714BARCLAYS LONDON                    02BARCGB22                          GB           0000001",
+      "715REC0001        10 DOWNING STREET                                                    0000001",
+      "716LONDON*LDN\\                        GB*SW1A2AA\\                                      0000001",
+      "717DECEMBER SALARY TRANSFER                                                        00010000001",
+      "718CORRESPONDENT BANK                 02CHASUS33                          US       00010000001",
+      "82200000100002100002000000000000000000050000                                   011000010000001",
+      "9000001000002000000100002100002000000000000000000050000                                       ",
+      pad, pad, pad, pad, pad, pad,
+    ].join("\n") +
+    "\n"
+  assert_eq(@validate.validate(@codec.parse(valid_iat).unwrap()).length(), 0)
+
+  // Invalid IAT: bad ISO country ZZ, bad currency ZZZ, bad A10 tx type ZZZ, missing delimiters in A12
+  let bad_iat_fields = [
+      "101 021000021 0110000152612221430A094101JPMORGAN CHASE         FEDERAL RESERVE        REF00001",
+      "5220                FF 000000000000000ZZ1234567890IATPAYROLL   USDZZZ261223   1011000010000001",
+      "6220210000210007             0000050000GB29NWBK60161331926819               X 1011000010000001",
+      "710ZZZ000000000000050000FOREIGN-TRACE-0001    JANE DOE                                 0000001",
+      "711ACME ORIGINATOR                    100 MAIN STREET                                  0000001",
+      "712NEW YORK NY                        US 10001                                         0000001",
+      "713CHASE BANK USA                     99021000021                         ZZ           0000001",
+      "714BARCLAYS LONDON                    02BARCGB22                          GB           0000001",
+      "715REC0001        10 DOWNING STREET                                                    0000001",
+      "716LONDON*LDN\\                        GB*SW1A2AA\\                                      0000001",
+      "82200000080002100002000000000000000000050000                                   011000010000001",
+      "9000001000002000000080002100002000000000000000000050000                                       ",
+      pad, pad, pad, pad, pad, pad, pad, pad,
+    ].join("\n") +
+    "\n"
+  let iat_issues = @validate.validate(@codec.parse(bad_iat_fields).unwrap())
+  assert_true(iat_issues.length() >= 5)
+  assert_true(has_code(iat_issues, "ACH045"))
+}
+
+///|
+test "validator enforces ADV, Dishonored Return, Contested Return, and Refused COR rules" {
+  let pad = @spec.padding_line()
+  // Valid ADV batch (OriginatorStatusCode=0, ServiceClass=280, tx=81, JulianDay=356, Seq=0001)
+  let valid_adv = [
+      "101 021000021 0110000152612221430A094101JPMORGAN CHASE         FEDERAL RESERVE        REF00001",
+      "5280FEDERAL RESERVE                     1234567890ADVADVICE    261222261223   0011000010000001",
+      "681021000021ACCT00000000001000000050000021000021FILE1AJANE DOE                0011000013560001",
+      "828000000100021000020000000000000000000000000000000000050000OPERATOR DATA      011000010000001",
+      "90000010000010000000100021000020000000000000000000000000000000000050000                       ",
+      pad, pad, pad, pad, pad,
+    ].join("\n") +
+    "\n"
+  assert_eq(@validate.validate(@codec.parse(valid_adv).unwrap()).length(), 0)
+
+  // Invalid ADV: JulianDay=400 (>366), Sequence=0000, bad AdviceRoutingNumber=021000029
+  let bad_adv = [
+      "101 021000021 0110000152612221430A094101JPMORGAN CHASE         FEDERAL RESERVE        REF00001",
+      "5280FEDERAL RESERVE                     1234567890ADVADVICE    261222261223   0011000010000001",
+      "681021000021ACCT00000000001000000050000021000029FILE1AJANE DOE                0011000014000000",
+      "828000000100021000020000000000000000000000000000000000050000OPERATOR DATA      011000010000001",
+      "90000010000010000000100021000020000000000000000000000000000000000050000                       ",
+      pad, pad, pad, pad, pad,
+    ].join("\n") +
+    "\n"
+  let adv_issues = @validate.validate(@codec.parse(bad_adv).unwrap())
+  assert_true(has_code(adv_issues, "ACH046"))
+
+  // Valid Dishonored Return (R68)
+  let valid_dishonored = [
+      "101 021000021 0110000152612221430A094101JPMORGAN CHASE         FEDERAL RESERVE        REF00001",
+      "5225ACME CORP                           1234567890PPDRETURN    261222261223   1011000010000001",
+      "626021000021123456789012345670000025000RET0001        JANE DOE                1011000010000002",
+      "799R68011000010000001      0210000235502100002000009935601                     011000010000002",
+      "822500000200021000020000000250000000000000001234567890                         011000010000001",
+      "9000001000001000000020002100002000000025000000000000000                                       ",
+      pad, pad, pad, pad,
+    ].join("\n") +
+    "\n"
+  assert_eq(
+    @validate.validate(@codec.parse(valid_dishonored).unwrap()).length(),
+    0,
+  )
+
+  // Invalid Contested Return (R73) missing structured fields in Addenda99
+  let bad_contested = [
+      "101 021000021 0110000152612221430A094101JPMORGAN CHASE         FEDERAL RESERVE        REF00001",
+      "5225ACME CORP                           1234567890PPDRETURN    261222261223   1011000010000001",
+      "626021000021123456789012345670000025000RET0001        JANE DOE                1011000010000003",
+      "799R73011000010000001      02100002BLANK CONTESTED INFO                        021000020000003",
+      "822500000200021000020000000250000000000000001234567890                         011000010000001",
+      "9000001000001000000020002100002000000025000000000000000                                       ",
+      pad, pad, pad, pad,
+    ].join("\n") +
+    "\n"
+  assert_true(
+    has_code(@validate.validate(@codec.parse(bad_contested).unwrap()), "ACH047"),
+  )
+
+  // Valid Refused COR (C62)
+  let valid_refused_cor = [
+      "101 021000021 0110000152612221430A094101JPMORGAN CHASE         FEDERAL RESERVE        REF00001",
+      "5220BANK NOC                            1234567890CORREFUSEDCOR261222261223   1011000010000001",
+      "621021000021123456789012345670000000000NOC0001        JANE DOE                1011000010000004",
+      "798C62011000010000001      021000029876543210                   C010000009     011000010000004",
+      "822000000200021000020000000000000000000000001234567890                         011000010000001",
+      "9000001000001000000020002100002000000000000000000000000                                       ",
+      pad, pad, pad, pad,
+    ].join("\n") +
+    "\n"
+  assert_eq(
+    @validate.validate(@codec.parse(valid_refused_cor).unwrap()).length(),
+    0,
+  )
+
+  // Invalid Refused COR (C62) missing original change code & trace seq
+  let bad_refused_cor = [
+      "101 021000021 0110000152612221430A094101JPMORGAN CHASE         FEDERAL RESERVE        REF00001",
+      "5220BANK NOC                            1234567890CORREFUSEDCOR261222261223   1011000010000001",
+      "621021000021123456789012345670000000000NOC0001        JANE DOE                1011000010000004",
+      "798C62011000010000001      021000029876543210                                  011000010000004",
+      "822000000200021000020000000000000000000000001234567890                         011000010000001",
+      "9000001000001000000020002100002000000000000000000000000                                       ",
+      pad, pad, pad, pad,
+    ].join("\n") +
+    "\n"
+  assert_true(
+    has_code(
+      @validate.validate(@codec.parse(bad_refused_cor).unwrap()),
+      "ACH048",
+    ),
+  )
+}

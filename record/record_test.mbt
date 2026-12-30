@@ -141,3 +141,54 @@ test "IAT EntryDetail, ADV EntryDetail/BatchControl/FileControl, and Addenda11-1
     assert_eq(parsed.to_line(), line)
   }
 }
+
+///|
+test "Addenda99 Dishonored/Contested and Addenda98 Refused COR secondary parsers" {
+  // Dishonored Return (R68): orig_settle=355, ret_trace=021000020000099, ret_settle=356, ret_reason=01
+  let dishonored_line = "799R68011000010000001      0210000235502100002000009935601                     011000010000002"
+  assert_eq(dishonored_line.length(), 94)
+  match @record.parse_addenda(dishonored_line, 4).unwrap() {
+    @record.Addenda::A99(a) => {
+      let info = a.parse_dishonored().unwrap()
+      assert_eq(info.return_code, "R68")
+      assert_eq(info.original_settlement_date, "355")
+      assert_eq(info.return_trace_number, "021000020000099")
+      assert_eq(info.return_settlement_date, "356")
+      assert_eq(info.return_reason_code, "01")
+      assert_eq(a.parse_contested(), None)
+    }
+    _ => assert_true(false)
+  }
+
+  // Contested Dishonored Return (R73): orig=355, ret=021000020000099, ret_settle=356, ret_rsn=01,
+  // dishonored_trace=011000010000002, dishonored_settle=357, dishonored_rsn=68
+  let contested_line = "799R73011000010000001      021000023550210000200000993560101100001000000235768 021000020000003"
+  assert_eq(contested_line.length(), 94)
+  match @record.parse_addenda(contested_line, 4).unwrap() {
+    @record.Addenda::A99(a) => {
+      let info = a.parse_contested().unwrap()
+      assert_eq(info.return_code, "R73")
+      assert_eq(info.original_settlement_date, "355")
+      assert_eq(info.return_trace_number, "021000020000099")
+      assert_eq(info.return_settlement_date, "356")
+      assert_eq(info.return_reason_code, "01")
+      assert_eq(info.dishonored_return_trace, "011000010000002")
+      assert_eq(info.dishonored_return_settlement_date, "357")
+      assert_eq(info.dishonored_return_reason_code, "68")
+    }
+    _ => assert_true(false)
+  }
+
+  // Refused COR (C62): orig_change=C01, cor_trace_seq=0000009
+  let refused_line = "798C62011000010000001      021000029876543210                   C010000009     011000010000004"
+  assert_eq(refused_line.length(), 94)
+  match @record.parse_addenda(refused_line, 4).unwrap() {
+    @record.Addenda::A98(a) => {
+      let info = a.parse_refused_cor().unwrap()
+      assert_eq(info.refused_change_code, "C62")
+      assert_eq(info.original_change_code, "C01")
+      assert_eq(info.cor_trace_sequence_number, "0000009")
+    }
+    _ => assert_true(false)
+  }
+}

@@ -184,6 +184,7 @@ pub(all) struct Addenda98 {
   trace_number : String
   line_num : Int32
 }
+pub fn Addenda98::parse_refused_cor(Self) -> RefusedCorInfo?
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Addenda99 {
@@ -195,6 +196,8 @@ pub(all) struct Addenda99 {
   trace_number : String
   line_num : Int32
 }
+pub fn Addenda99::parse_contested(Self) -> ContestedReturnInfo?
+pub fn Addenda99::parse_dishonored(Self) -> DishonoredReturnInfo?
 
 #derive(Eq, @debug.Debug)
 pub(all) struct AdvBatchControl {
@@ -313,6 +316,28 @@ pub fn BatchHeaderKind::originator_status_code(Self) -> String
 pub fn BatchHeaderKind::sec_code(Self) -> String
 pub fn BatchHeaderKind::service_class_code(Self) -> Int32
 pub fn BatchHeaderKind::to_line(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ContestedReturnInfo {
+  return_code : String
+  original_settlement_date : String
+  return_trace_number : String
+  return_settlement_date : String
+  return_reason_code : String
+  dishonored_return_trace : String
+  dishonored_return_settlement_date : String
+  dishonored_return_reason_code : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct DishonoredReturnInfo {
+  return_code : String
+  original_settlement_date : String
+  return_trace_number : String
+  return_settlement_date : String
+  return_reason_code : String
+  addenda_info : String
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Entry {
@@ -443,6 +468,14 @@ pub(all) struct ParseError {
 }
 pub fn ParseError::format_human(Self) -> String
 pub fn ParseError::new(Int32, Int32, String) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RefusedCorInfo {
+  refused_change_code : String
+  original_change_code : String
+  cor_trace_sequence_number : String
+  corrected_data : String
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Severity {
