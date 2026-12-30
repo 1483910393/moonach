@@ -1,0 +1,17 @@
+// Generated file, DON'T EDIT IT
+package "1483910393/moonach/cmd/web"
+
+// Values
+pub fn analyze(String) -> String
+
+pub fn inspect_file(String) -> String
+
+pub fn recalculate(String) -> String
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

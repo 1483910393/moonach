@@ -1,0 +1,5 @@
+import {
+  "1483910393/moonach",
+}
+
+pkgtype(kind: "foreign_library")
