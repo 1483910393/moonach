@@ -5,26 +5,39 @@ fn split_ach_lines(input : String) -> Result[Array[String], @record.ParseError] 
   if input.is_empty() {
     return Err(@record.ParseError::new(1, 1, "empty ACH input"))
   }
-  let has_newline = input.contains("\n") || input.contains("\r")
-  if !has_newline {
-    let chars = input.to_array()
-    if chars.length() % @spec.record_length != 0 {
-      return Err(
-        @record.ParseError::new(
-          1,
-          1,
-          "unseparated ACH stream length (\{chars.length()}) is not a multiple of 94",
-        ),
-      )
+  // Count characters, not UTF-16 code units, so malformed streams retain
+  // their original length diagnostics. Only buffer one record at a time.
+  let lines : Array[String] = []
+  let buf = StringBuilder(capacity=@spec.record_length)
+  let mut count = 0
+  for ch in input {
+    if ch == '\r' || ch == '\n' {
+      // A delimiter anywhere makes line boundaries authoritative.
+      return split_delimited_ach_lines(input)
     }
-    let lines : Array[String] = []
-    let count = chars.length() / @spec.record_length
-    for i in 0..<count {
-      let start = i * @spec.record_length
-      lines.push(@spec.slice_field(input, start, start + @spec.record_length))
+    buf.write_char(ch)
+    count += 1
+    if count % @spec.record_length == 0 {
+      lines.push(buf.to_string())
+      buf.reset()
     }
-    return Ok(lines)
   }
+  if count % @spec.record_length != 0 {
+    return Err(
+      @record.ParseError::new(
+        1,
+        1,
+        "unseparated ACH stream length (\{count}) is not a multiple of 94",
+      ),
+    )
+  }
+  Ok(lines)
+}
+
+///|
+fn split_delimited_ach_lines(
+  input : String,
+) -> Result[Array[String], @record.ParseError] {
   let raw_lines : Array[String] = []
   let chars = input.to_array()
   let n = chars.length()
