@@ -26,13 +26,66 @@ func listAchFiles(dir string) ([]string, error) {
 	return names, nil
 }
 
+type batchSec struct {
+	num int
+	sec string
+}
+
+func fileFingerprint(name string, f *ach.File) string {
+	var pairs []batchSec
+	for _, b := range f.Batches {
+		h := b.GetHeader()
+		pairs = append(pairs, batchSec{num: h.BatchNumber, sec: h.StandardEntryClassCode})
+	}
+	for _, ib := range f.IATBatches {
+		h := ib.GetHeader()
+		pairs = append(pairs, batchSec{num: h.BatchNumber, sec: h.StandardEntryClassCode})
+	}
+	sort.Slice(pairs, func(i, j int) bool {
+		return pairs[i].num < pairs[j].num
+	})
+	secs := make([]string, len(pairs))
+	for i, p := range pairs {
+		secs[i] = p.sec
+	}
+
+	if f.IsADV() {
+		c := f.ADVControl
+		return fmt.Sprintf("%s|batches=%d|blocks=%d|count=%d|hash=%d|debit=%d|credit=%d|secs=%s",
+			name,
+			c.BatchCount,
+			c.BlockCount,
+			c.EntryAddendaCount,
+			c.EntryHash,
+			c.TotalDebitEntryDollarAmountInFile,
+			c.TotalCreditEntryDollarAmountInFile,
+			strings.Join(secs, ","),
+		)
+	}
+	c := f.Control
+	return fmt.Sprintf("%s|batches=%d|blocks=%d|count=%d|hash=%d|debit=%d|credit=%d|secs=%s",
+		name,
+		c.BatchCount,
+		c.BlockCount,
+		c.EntryAddendaCount,
+		c.EntryHash,
+		c.TotalDebitEntryDollarAmountInFile,
+		c.TotalCreditEntryDollarAmountInFile,
+		strings.Join(secs, ","),
+	)
+}
+
 func main() {
-	if len(os.Args) != 3 {
-		fmt.Fprintf(os.Stderr, "usage: verify_ach <valid-dir> <invalid-dir>\n")
+	if len(os.Args) != 3 && len(os.Args) != 4 {
+		fmt.Fprintf(os.Stderr, "usage: verify_ach <valid-dir> <invalid-dir> [fingerprint-out]\n")
 		os.Exit(2)
 	}
 	validDir := os.Args[1]
 	invalidDir := os.Args[2]
+	fpOutPath := ""
+	if len(os.Args) == 4 {
+		fpOutPath = os.Args[3]
+	}
 
 	validFiles, err := listAchFiles(validDir)
 	if err != nil {
@@ -48,6 +101,7 @@ func main() {
 	validAccepted := 0
 	invalidRejected := 0
 	failures := 0
+	var fpLines []string
 
 	for _, name := range validFiles {
 		path := filepath.Join(validDir, name)
@@ -77,6 +131,7 @@ func main() {
 			continue
 		}
 		w.Flush()
+		fpLines = append(fpLines, fileFingerprint(name, &f))
 		validAccepted++
 	}
 
@@ -100,6 +155,14 @@ func main() {
 		}
 		fmt.Fprintf(os.Stderr, "ORACLE FAIL (invalid %s unexpectedly accepted)\n", name)
 		failures++
+	}
+
+	if fpOutPath != "" {
+		content := strings.Join(fpLines, "\n") + "\n"
+		if err := os.WriteFile(fpOutPath, []byte(content), 0644); err != nil {
+			fmt.Fprintf(os.Stderr, "write fingerprint: %v\n", err)
+			os.Exit(2)
+		}
 	}
 
 	fmt.Printf("moov-io/ach v1.72.0 oracle: %d valid accepted, %d invalid rejected, %d failures\n",

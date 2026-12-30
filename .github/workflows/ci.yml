@@ -71,10 +71,24 @@ jobs:
         with:
           go-version: "1.23"
 
+      - name: Install MoonBit toolchain
+        uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+
+      - name: Update MoonBit dependencies
+        run: moon update
+
       - name: Run moov-io/ach v1.72.0 black-box differential oracle
         working-directory: tools/oracle
         run: |
           go mod init moonach-oracle
           go get github.com/moov-io/ach@v1.72.0
           go mod tidy
-          go run verify_ach.go ../../tests/corpus/valid ../../tests/corpus/invalid
+          go run verify_ach.go ../../tests/corpus/valid ../../tests/corpus/invalid /tmp/oracle_fp.txt
+
+      - name: Verify exact structural & control-field agreement with MoonACH
+        shell: bash
+        run: |
+          moon run cmd/main -- corpus-check tests/corpus/valid tests/corpus/invalid
+          moon run cmd/main -- corpus-fingerprint tests/corpus/valid > /tmp/moonach_fp.txt
+          diff -u /tmp/oracle_fp.txt /tmp/moonach_fp.txt
+          echo "Exact structural fingerprint match across $(wc -l < /tmp/moonach_fp.txt) valid ACH files!"

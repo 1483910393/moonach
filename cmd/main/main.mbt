@@ -9,6 +9,7 @@ fn usage() -> Unit {
   println("  moon run cmd/main -- from-json <file.json>")
   println("  moon run cmd/main -- merge <f1.ach> <f2.ach> ...")
   println("  moon run cmd/main -- corpus-check <valid-dir> <invalid-dir>")
+  println("  moon run cmd/main -- corpus-fingerprint <valid-dir>")
 }
 
 ///|
@@ -171,7 +172,23 @@ fn cmd_corpus_check(valid_dir : String, invalid_dir : String) -> Int32 raise {
                 println("FAIL (valid \{name} round-trip validation error)")
                 failures += 1
               } else {
-                valid_passed += 1
+                match @moonach.from_json(@moonach.to_json(file2)) {
+                  Err(err) => {
+                    println(
+                      "FAIL (valid \{name} json round-trip error): \{err.format_human()}",
+                    )
+                    failures += 1
+                  }
+                  Ok(file3) =>
+                    if @moonach.serialize(file3) != reserialized {
+                      println(
+                        "FAIL (valid \{name} json round-trip byte mismatch)",
+                      )
+                      failures += 1
+                    } else {
+                      valid_passed += 1
+                    }
+                }
               }
           }
         }
@@ -210,6 +227,42 @@ fn cmd_corpus_check(valid_dir : String, invalid_dir : String) -> Int32 raise {
 }
 
 ///|
+fn cmd_corpus_fingerprint(valid_dir : String) -> Int32 raise {
+  let valid_entries = @fs.read_dir(valid_dir).to_owned()
+  valid_entries.sort()
+  for name in valid_entries {
+    if !name.has_suffix(".ach") {
+      continue
+    }
+    let full = "\{valid_dir}/\{name}"
+    let content = @fs.read_file_to_string(full)
+    match @moonach.parse(content) {
+      Err(err) => {
+        println("FAIL \{name}: \{err.format_human()}")
+        return 1
+      }
+      Ok(file) => {
+        let pairs : Array[(Int32, String)] = []
+        for b in file.batches {
+          pairs.push((b.header.batch_number(), b.header.sec_code()))
+        }
+        pairs.sort_by(fn(a, b) { a.0.compare(b.0) })
+        let secs : Array[String] = []
+        for p in pairs {
+          secs.push(p.1)
+        }
+        let sec_list = secs.join(",")
+        let c = file.control
+        println(
+          "\{name}|batches=\{c.batch_count()}|blocks=\{c.block_count()}|count=\{c.entry_addenda_count()}|hash=\{c.entry_hash()}|debit=\{c.total_debit()}|credit=\{c.total_credit()}|secs=\{sec_list}",
+        )
+      }
+    }
+  }
+  0
+}
+
+///|
 fn execute(args : ArrayView[String]) -> Int32 raise {
   match args {
     [] => cmd_validate("examples/payroll_ppd.ach")
@@ -220,6 +273,7 @@ fn execute(args : ArrayView[String]) -> Int32 raise {
     ["merge", .. rest] => cmd_merge(rest)
     ["corpus-check", valid_dir, invalid_dir] =>
       cmd_corpus_check(valid_dir, invalid_dir)
+    ["corpus-fingerprint", valid_dir] => cmd_corpus_fingerprint(valid_dir)
     ["--help"] | ["-h"] | ["help"] => {
       usage()
       0

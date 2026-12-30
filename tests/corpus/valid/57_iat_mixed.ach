@@ -1,0 +1,20 @@
+101 021000021 0110000152612221430A094101JPMORGAN CHASE         FEDERAL RESERVE        REF00001
+5200                FF 000000000000000GB1234567890IATPAYROLL   USDGBP261223   1011000010000001
+6220210000210007             0000050000GB29NWBK60161331926819                 1011000010000001
+710SAL000000000000050000FOREIGN-TRACE-0001    JANE DOE                                 0000001
+711ACME ORIGINATOR                    100 MAIN STREET                                  0000001
+712NEW YORK*NY\                       US*10001\                                        0000001
+713CHASE BANK USA                     01021000021                         US           0000001
+714BARCLAYS LONDON                    02BARCGB22                          GB           0000001
+715REC0001        10 DOWNING STREET                                                    0000001
+716LONDON*LDN\                        GB*SW1A2AA\                                      0000001
+6271210428820007             0000025000GB29NWBK60161331926819                 1011000010000002
+710SAL000000000000025000FOREIGN-TRACE-0001    JANE DOE                                 0000002
+711ACME ORIGINATOR                    100 MAIN STREET                                  0000002
+712NEW YORK*NY\                       US*10001\                                        0000002
+713CHASE BANK USA                     01021000021                         US           0000002
+714BARCLAYS LONDON                    02BARCGB22                          GB           0000002
+715REC0001        10 DOWNING STREET                                                    0000002
+716LONDON*LDN\                        GB*SW1A2AA\                                      0000002
+82000000160014204290000000025000000000050000                                   011000010000001
+9000001000002000000160014204290000000025000000000050000                                       
