@@ -1,5 +1,6 @@
 * text=auto eol=lf
 *.ach text eol=lf
+tests/corpus/valid/62_crlf_line_endings.ach -text
 *.mbt text eol=lf
 *.mbti text eol=lf
 *.md text eol=lf

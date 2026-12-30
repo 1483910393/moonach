@@ -643,10 +643,7 @@ fn validate_batch(
       )
     } else {
       // Service Class vs Transaction Code direction
-      // Note: ENR batches use ServiceClass 220 while permitting zero-dollar debit enrollment codes 27/37.
-      let enr_debit_enrollment = parsed_sec == Some(@spec.Enr) &&
-        (tx == 27 || tx == 37 || tx == 26 || tx == 36)
-      if svc == 220 && !@spec.is_credit_tx(tx) && !enr_debit_enrollment {
+      if svc == 220 && !@spec.is_credit_tx(tx) {
         issues.push(
           @record.ValidationIssue::error(
             "ACH031",
@@ -1226,11 +1223,31 @@ fn validate_entry_sec_and_addenda(
         )
       }
     }
-    Some(@spec.Ppd) | Some(@spec.Ccd) =>
+    Some(@spec.Ppd) => {
+      if @spec.is_zero_dollar_tx(detail.transaction_code()) {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH042",
+            e_line,
+            2,
+            "transaction_code",
+            "PPD entry does not permit zero-dollar remittance TransactionCode \{detail.transaction_code()}",
+          ),
+        )
+      }
       if count_05 > 1 {
         issues.push(
           @record.ValidationIssue::error(
-            "ACH042", e_line, 79, "addenda", "PPD/CCD entry permits at most 1 Addenda05 record",
+            "ACH042", e_line, 79, "addenda", "PPD entry permits at most 1 Addenda05 record",
+          ),
+        )
+      }
+    }
+    Some(@spec.Ccd) =>
+      if count_05 > 1 {
+        issues.push(
+          @record.ValidationIssue::error(
+            "ACH042", e_line, 79, "addenda", "CCD entry permits at most 1 Addenda05 record",
           ),
         )
       }
@@ -1467,21 +1484,14 @@ fn validate_entry_sec_and_addenda(
           ),
         )
       }
-      if tx != 22 &&
-        tx != 27 &&
-        tx != 32 &&
-        tx != 37 &&
-        tx != 21 &&
-        tx != 26 &&
-        tx != 31 &&
-        tx != 36 {
+      if tx != 23 && tx != 33 && tx != 21 && tx != 31 {
         issues.push(
           @record.ValidationIssue::error(
             "ACH054",
             e_line,
             2,
             "transaction_code",
-            "ENR entry requires TransactionCode 22/27/32/37 (or return 21/26/31/36), got \{tx}",
+            "ENR entry requires TransactionCode 23/33 (prenote credit) or 21/31 (return/NOC), got \{tx}",
           ),
         )
       }
